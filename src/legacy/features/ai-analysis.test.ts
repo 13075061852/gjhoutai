@@ -62,6 +62,21 @@ describe('single rewritten AI workspace', () => {
     expect(localStorage.getItem('gjh-ai-analysis-sessions-v2:test-user')).toContain('账户A私密问题');
     expect(localStorage.getItem('gjh-ai-analysis-sessions-v2:other-user')).not.toContain('账户A私密问题');
   });
+  it('persists server-generated file cards through history reloads without duplicate Markdown links', async () => {
+    const artifact = { id:'12345678-1234-1234-1234-123456789abc',name:'分析.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',size:1024,url:'/gjhoutai/api/ai/files/12345678-1234-1234-1234-123456789abc' };
+    api.stream.mockImplementation(async (_id,onEvent) => {
+      onEvent({type:'tool_end',name:'create_output_file',toolCallId:'file1',isError:false,artifact,seq:1,at:1});
+      onEvent({type:'text',delta:`文件已生成：[分析.xlsx](${artifact.url})`,seq:2,at:1});
+      onEvent(done);
+    });
+    await app.aiAnalysis.run('导出表格');
+    expect(document.querySelectorAll('.ai-output-files .ai-file-card')).toHaveLength(1);
+    expect(document.querySelectorAll('.ai-analysis-text .ai-file-card')).toHaveLength(0);
+    expect(document.querySelector('.ai-output-files [data-ai-file-download]')?.getAttribute('href')).toBe(artifact.url);
+    app.aiAnalysis.cleanup(); await app.aiAnalysis.init();
+    expect(document.querySelectorAll('.ai-output-files .ai-file-card')).toHaveLength(1);
+    expect(document.querySelector('.ai-output-files')?.textContent).toContain('分析.xlsx');
+  });
   it('keeps empty sends inactive and enables text, suggestions and attachments', () => {
     const send = element('aiAnalysisSendBtn') as HTMLButtonElement;
     const input = element('aiAnalysisInput') as HTMLTextAreaElement;
@@ -96,7 +111,7 @@ describe('single rewritten AI workspace', () => {
       attachments: [expect.objectContaining({ id: 'up-图谱.png' }), expect.objectContaining({ id: 'up-测试数据.xlsx' })],
     }));
     expect(document.querySelector('.ai-analysis-message-image img')?.getAttribute('src')).toBe('/gjhoutai/api/ai/uploads/up-图谱.png');
-    expect(document.querySelector('.ai-analysis-message-file')?.textContent).toContain('测试数据.xlsx');
+    expect(document.querySelector('.is-user .ai-file-card')?.textContent).toContain('测试数据.xlsx');
     expect(element('aiAnalysisAttachments').hidden).toBe(true);
     expect(api.resolveAssetUrl).toBeTypeOf('function');
   });
@@ -220,7 +235,7 @@ describe('single rewritten AI workspace', () => {
     });
     await app.aiAnalysis.run('展示谱图');
     expect(document.querySelector('.ai-analysis-text a.ai-image-link img')?.getAttribute('src')).toBe('/gjhoutai/api/blob/spectrum/upload-1');
-    expect(document.querySelector('.ai-analysis-text a.ai-file-link')?.getAttribute('href')).toBe('/gjhoutai/api/inspection-reports/abc/file');
+    expect(document.querySelector('.ai-analysis-text [data-ai-file-download]')?.getAttribute('href')).toBe('/gjhoutai/api/inspection-reports/abc/file');
     (document.querySelector('.ai-analysis-text a.ai-image-link img') as HTMLElement).click();
     const preview = document.querySelector<HTMLDialogElement>('.ai-image-preview')!;
     expect(preview.open).toBe(true);
@@ -302,13 +317,17 @@ describe('single rewritten AI workspace', () => {
     expect((element('aiAnalysisInput') as HTMLTextAreaElement).value).toBe('输入中的中文');
   });
 
-  it('offers four starter questions that only use real page fields and fill the composer without a paid request', () => {
+  it('offers real-page starter questions and a built-in report template without sending a paid request', () => {
     const samples = document.querySelectorAll<HTMLButtonElement>('.ai-analysis-sample');
-    expect(samples).toHaveLength(4);
+    expect(samples).toHaveLength(5);
     expect(samples[0].textContent).toContain('查物性记录');
     expect(samples[1].textContent).toContain('查材料图谱');
     expect(samples[2].textContent).toContain('查检测报告');
     expect(samples[3].textContent).toContain('查灰份记录');
+    expect(samples[4].textContent).toContain('生成产品报告');
+    samples[4].click();
+    expect((element('aiAnalysisInput') as HTMLTextAreaElement).value).toContain('内置产品分析参考模板');
+    expect(api.start).not.toHaveBeenCalled();
     const questions = [...samples].map((sample) => sample.dataset.sample ?? '');
     expect(questions.join(' ')).not.toMatch(/色板|打版记录|同批次/);
     samples[0].click();

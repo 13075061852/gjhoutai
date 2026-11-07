@@ -20,28 +20,11 @@
       letter-spacing:.01em;
     }
     .analysis-filter-card{
-      padding:14px 16px;
       border:1px solid var(--border);
       border-radius:12px;
       background:var(--surface);
-      display:flex;
-      flex-direction:column;
-      gap:14px;
-      flex:0 0 auto;
-    }
-    .analysis-filter-top,
-    .analysis-filter-bottom{
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:12px;
-      flex-wrap:wrap;
     }
     .analysis-search{
-      display:flex;
-      align-items:center;
-      gap:10px;
-      min-width:180px;
       border:1px solid var(--border);
       border-radius:10px;
       background-color:var(--surface);
@@ -51,12 +34,6 @@
     .analysis-search:focus-within{
       border-color:var(--accent);
       box-shadow:none;
-    }
-    .analysis-search-lg{
-      flex:1 1 360px;
-      height:40px;
-      padding:0 4px 0 14px;
-      position:relative;
     }
     .analysis-search .ti{
       font-size:16px;
@@ -79,41 +56,9 @@
       color:var(--muted-2);
     }
     .analysis-search-mode{
-      --analysis-mode-item:64px;
-      display:grid;
-      grid-template-columns:repeat(2,var(--analysis-mode-item));
-      align-items:center;
-      gap:0;
-      flex:0 0 auto;
-      margin-left:4px;
-      height:32px;
-      padding:0;
-      border:0;
-      border-radius:10px;
-      background:var(--surface-2);
-      position:relative;
-      overflow:hidden;
-    }
-    .analysis-search-mode::before{
-      content:"";
-      position:absolute;
-      top:2px;
-      left:2px;
-      width:calc(var(--analysis-mode-item) - 4px);
-      height:calc(100% - 4px);
-      border-radius:6px;
-      background:var(--accent);
-      transition:transform .24s cubic-bezier(.22,.9,.25,1);
-      pointer-events:none;
-    }
-    .analysis-search-mode:has([data-search-mode="exact"].is-active)::before{
-      transform:translateX(var(--analysis-mode-item));
+      background:transparent;
     }
     .analysis-search-mode-btn{
-      width:var(--analysis-mode-item);
-      min-width:0;
-      height:32px;
-      padding:0;
       border:0;
       border-radius:6px;
       background:transparent;
@@ -190,16 +135,8 @@
     .analysis-search-suggest-mark{
       color:var(--accent);
     }
-    .analysis-action-group{
-      display:flex;
-      align-items:center;
-      gap:8px;
-      flex-wrap:wrap;
-    }
     .analysis-action-menu-toggle{
       display:none;
-      height:40px;
-      padding:0 14px;
       border-radius:10px;
       border:1px solid var(--border);
       background:var(--surface);
@@ -228,106 +165,7 @@
       font-size:16px;
       line-height:1;
     }
-    .analysis-action-menu{
-      display:flex;
-      align-items:center;
-      gap:8px;
-      flex-wrap:wrap;
-    }
-
-    @media (max-width:980px){
-      .analysis-action-menu-toggle{display:inline-flex}
-      .analysis-action-menu{display:none}
-      .analysis-action-menu.is-open{
-        display:grid;
-        grid-template-columns:1fr;
-      }
-    }
-
-    @media (max-width:720px){
-      .analysis-filter-card{
-        gap:8px;
-        padding:8px;
-      }
-      .analysis-filter-top,
-      .analysis-filter-bottom{
-        width:100%;
-        display:grid;
-        grid-template-columns:minmax(0,1fr);
-        gap:6px;
-      }
-      .analysis-search-lg{
-        width:100%;
-        min-height:0;
-        height:auto;
-        display:grid;
-        grid-template-columns:18px minmax(0,1fr);
-        align-content:center;
-        column-gap:8px;
-        row-gap:4px;
-        padding:5px 8px;
-      }
-      .analysis-search-lg > .ti{
-        align-self:center;
-        justify-self:center;
-      }
-      #analysisSearchInput{
-        width:100%;
-        min-width:0;
-        min-height:28px;
-      }
-      .analysis-search-mode{
-        --analysis-mode-item:50%;
-        grid-column:1 / -1;
-        width:100%;
-        height:34px;
-        margin-left:0;
-      }
-      .analysis-search-mode-btn{
-        width:100%;
-        height:34px;
-        font-size:12px;
-      }
-      .analysis-search-mode:has([data-search-mode="exact"].is-active)::before{
-        transform:translateX(calc(100% + 4px));
-      }
-      .analysis-sheet-tabs{
-        width:100%;
-        min-width:0;
-        display:flex;
-        flex-wrap:nowrap;
-        overflow-x:auto;
-        padding:1px 0 3px;
-        scroll-snap-type:x proximity;
-        overscroll-behavior-inline:contain;
-      }
-      .analysis-sheet-tab{
-        flex:0 0 auto;
-        height:32px;
-        scroll-snap-align:start;
-      }
-      .analysis-status-row{
-        width:100%;
-        min-height:34px;
-        justify-content:flex-end;
-      }
-      .analysis-selection-meta{margin-right:auto}
-      .analysis-action-menu-toggle{height:34px}
-      /* phone property toolbar end */
-    }
-
-    .analysis-filter-card .analysis-action-group .analysis-toolbar-btn,
-    .analysis-filter-card .analysis-action-group .analysis-toolbar-btn-primary{
-      height:40px;
-      padding:0 12px;
-      border-radius:10px;
-      gap:6px;
-      font-size:12px;
-    }
-    .analysis-filter-card .analysis-action-group .analysis-toolbar-btn i,
-    .analysis-filter-card .analysis-action-group .analysis-toolbar-btn-primary i{
-      font-size:14px;
-    }
+    /* Toolbar sizing and all its responsive rules live in property-toolbar.css. */
 
     /* ===== Sheet tabs (filter tags) ===== */
     .analysis-sheet-tabs{
@@ -340,8 +178,6 @@
     }
     .analysis-sheet-tabs::-webkit-scrollbar{display:none}
     .analysis-sheet-tab{
-      height:32px;
-      padding:0 14px;
       border-radius:8px;
       border:1px solid var(--border);
       background:var(--surface);
@@ -400,18 +236,9 @@
     }
 
     /* ===== Status row ===== */
-    .analysis-status-row,
     .analysis-panel-controls .analysis-import-status,
     .analysis-panel-controls .analysis-select-field{
       height:32px;
-    }
-    .analysis-status-row{
-      display:flex;
-      align-items:center;
-      gap:8px;
-      flex:0 0 auto;
-      flex-wrap:wrap;
-      justify-content:flex-end;
     }
     .analysis-panel-controls .analysis-import-status,
     .analysis-panel-controls .analysis-select-field select,

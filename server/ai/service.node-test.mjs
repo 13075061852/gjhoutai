@@ -130,6 +130,21 @@ test('active HTML attachments are downloaded with sandbox/no-sniff instead of ex
   assert.equal(response.headers.get('cache-control'),'private, no-store');
 });
 
+test('output files require login, survive store recreation and always use safe download headers', async () => {
+  const { outputStore } = await import('./files.mjs');
+  const file = await outputStore().save('u1', { name: '内容.html', format: 'html', content: '<script>fetch("/api/auth/me")</script><h1>报告</h1>' });
+  const endpoint = `${BASE}/api/ai/files/${file.id}`;
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint, { headers: { cookie: 'gjh_session=other-token' } })).status, 404);
+  const response = await fetch(endpoint, { headers: { cookie: `gjh_session=${TOKEN}` } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /^attachment;/);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(response.headers.get('content-security-policy'), /sandbox/);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.match(await response.text(), /<h1>报告<\/h1>/);
+});
+
 test('上传图片与文本附件后可回读，并按归属隔离', async () => {
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
   const uploaded = await json(await fetch(`${BASE}/api/ai/uploads`, {

@@ -39,6 +39,7 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 | POST | `/api/ai/runs` | 发起分析，body `{ prompt, threadId?, attachments?: [{ id }] }`，返回 `{ run: { id, ... } }` |
 | POST | `/api/ai/uploads` | 上传单个附件（原始 body + `x-file-name` 头），返回 `{ attachment: { id, name, type, size, kind, url } }`，必须登录 |
 | GET | `/api/ai/uploads/:id` | 回读自己上传的附件（图片预览/文件下载），按用户归属校验 |
+| GET | `/api/ai/files/:id` | 下载自己生成的持久文件；强制 attachment、私有缓存策略、sandbox 和 nosniff |
 | GET | `/api/ai/runs/:id/events?from=0` | SSE 事件流，`from` 用于断线续传 |
 | POST | `/api/ai/runs/:id/abort` | 停止运行 |
 | GET | `/api/ai/runs/:id` | 运行状态（状态、用量） |
@@ -50,8 +51,22 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 - 图片（png/jpeg/webp/gif/bmp/avif）→ 读成 pi `ImageContent` 交给模型视觉输入。**前提**：`models.json` 里该模型声明 `input: ["text","image"]`（由 `AI_MODEL_INPUT` 生成，默认 `text,image`）；不声明时内核会把图片换成“图片已省略”，模型只能看到占位文本。
 - 文本类（txt/csv/tsv/json/md/log/xml…）→ 服务端读出内容（≤ 60k 字符）拼进提问，提示词要求直接使用，不得声称“读不到附件”。
 - 其它二进制（xlsx/pdf/docx…）→ 只传文件名与大小，要求如实说明无法解析，并引导到页面打开或转 CSV。
-- 输出侧：工具返回 `imageUrl`/`openUrl`，模型用 Markdown 图片/链接引用；前端把图片渲染成可点开的预览，把平台文件链接渲染成带图标的文件卡片。只能引用工具真实返回的地址。
+- 输出侧：`create_output_file` 真正生成 txt/md/csv/json/html/svg/docx/xlsx/pptx/pdf；模型只提供文字/结构化数据，服务端用文档库编码，不接受伪造二进制。默认表格 xlsx、报告 docx、演示 pptx；分析正文先结论，再依据、异常/限制与建议。指定格式生成失败时如实反馈，不以其他扩展名冒充。
+- 生成文件独立存于 `<AI_AGENT_DIR>/files/<userId>/`，不改业务数据库；元数据和内容均落盘，服务重启后可访问。单文件最多 8 MB、输入最多 1 MB、每轮最多 8 个；个人最多 500 个 / 200 MB。与对话分别持久保存，删除会话不自动删除文件；空间满后需管理员按账号清理，不影响业务附件。
+- 文件 UI：上传附件、回答内真实文件链接及结构化生成文件统一为文件卡片，分别提供“预览”“下载”。生成文件通过 SSE `artifact` 独立传输并保存进云端历史；正文重复引用同一地址时只展示一次。图片保留原有放大/下载查看器。
+- 预览窗口：PDF 使用浏览器原生预览；Office 仅提取正文/表格/幻灯片文字（最多20工作表、30幻灯片、每表前500行30列），不模拟原版排版或执行公式/宏。文本/JSON、图片、音视频可直接查看；HTML/Markdown 在禁用脚本及网络资源的 sandbox iframe 中渲染。其他二进制提供元信息和前512字节预览，明确说明未解析内容。预览最多20 MB，超限可直接下载；旧上传附件仍受原 TTL 约束。
+- PDF 中文需可嵌入字体：可配置 `AI_PDF_FONT_PATH`，或安装 `fonts-wqy-zenhei` / Noto CJK；缺字体就返回明确错误，不生成乱码 PDF。前端新增 fflate（按需加载），AI 进程新增 docx/exceljs/pptxgenjs/pdfkit，发布时需按 server/ai/package-lock.json 更新依赖。
+- 只能引用工具真实返回的 `imageUrl`/`openUrl`/生成文件地址；外站文件预览只做无凭据 CORS 请求，跨域不允许时提示下载，不透传登录 Cookie。
 - 图片名称：结构化图谱使用服务器返回的完整原登记名称及日期，不依赖模型写alt；其他Markdown图片的替代文字由前端 `aiMarkdown.ts` 显式显示在图片上方。若紧邻已有完整同名标题/段落则不重复；空alt回退Markdown title，再缺失则显示“图片（未提供名称）”，不从URL猜测。旧保存消息也可补显示已有替代文字；原登记名称不代表图谱类型已核验，误标/视觉依据按下节说明。
+
+### 内置产品分析参考模板
+
+- `server/ai/report-template.mjs` 内置 `product-analysis` 结构与证据纪律，`report-renderer.mjs` 提供 PDF/Word 蓝白技术报告排版。参考用户报告的章节组织，不打包原 PDF、不复制其客户、数值、设备、图片或结论。
+- `create_output_file` 传 `template: "product-analysis"`、`format: "pdf" | "docx"`，content 为 JSON：title / sampleName / metadata / summary / sections / limitations / sources。sections 支持 appearance、burning、ash、ftir、tga、dsc、properties、synthesis、equipment；table 为 columns / rows，findings 为 label / text。空章节省略，按实际内容连续编号；短报告不强制封面和目录。
+- `figureIds` 只能引用本轮 `read_spectrum_image` 已读取、经当前用户鉴权的原始 PNG/JPEG 图像。缓存仅存服务器会话上下文，轮次结束清空，不接受模型传 URL/路径/base64。WebP 无法嵌入时明确列入限制，用户仍可在会话查看原图。
+- 表格最多6列、每节300行、整份报告1000行；PDF 自动重复跨页表头、按内容分配列宽、普通行整体分页，超长行分段；图像保持比例，附真实图名/日期和页码，生成日期与检测日期区分。
+- 科学边界：燃烧照片不能确认 UL94 等级；FTIR 相似不能确认阻燃配方相同；TGA 残余与灰分需核对条件，不擅自归因；结晶度需注明理论焓来源、质量分数修正与口径。结论区分观测、计算、推断和建议，不替代标准检测或认证。
+- AI 空状态增加“生成产品报告”提示入口，仅填入草稿，不自动发起收费请求。输出继续使用既有文件卡片的预览与下载入口。
 
 ### 事件协议
 
@@ -63,7 +78,7 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 | `text` | `delta` | 追加到回答（流式正文） |
 | `thinking` | `delta` | 可选：思考过程 |
 | `tool_start` | `toolCallId`, `name`, `args` | 显示「正在读取…」 |
-| `tool_end` | `toolCallId`, `name`, `isError`, `result`, `proposal?`, `spectrumGallery?` | 收起状态，可展开结果；结构化图谱绕过摘要截断保存并展示 |
+| `tool_end` | `toolCallId`, `name`, `isError`, `result`, `proposal?`, `spectrumGallery?`, `artifact?` | 收起状态，可展开结果；结构化图谱绕过摘要截断保存并展示 |
 | `usage` | `usage` | 显示 token 用量 |
 | `status` | `status`, `attempt?`, `message?`, `images?`, `files?` | retrying / compacting / timeout / attachments（附件读取） |
 | `done` | `status`, `error?`, `usage?` | 收尾，关闭流 |

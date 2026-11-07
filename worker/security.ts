@@ -53,7 +53,7 @@ export async function prepareJsonRequest(request: Request): Promise<Request> {
   if (!['POST', 'PUT', 'PATCH'].includes(request.method)) return request;
   const path = new URL(request.url).pathname;
   if (path.startsWith('/api/blob/') || path === '/api/profile/avatar'
-    || path === '/api/property-data/backup' || path === '/api/inspection-reports') return request;
+    || path === '/api/property-data/backup' || path === '/api/property-data/import' || path === '/api/inspection-reports') return request;
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new RequestError(415, 'json_content_type_required');
   }

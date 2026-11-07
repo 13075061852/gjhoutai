@@ -69,13 +69,8 @@
 .app .shell .page-section.active > * + * { margin-top: 0; }
 .app .shell :is(.analysis-filter-card, .analysis-panel, .spectrum-toolbar, .spectrum-filter-panel, .spectrum-gallery-panel, .spectrum-detail-panel, .business-panel, .config-module, .theme-settings-panel, .font-settings-panel) { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 3px #152e3803; }
 .app .shell :is(.analysis-page, .spectrum-page, .business-page-shell, .config-form, .theme-settings-shell) { gap: var(--workspace-panel-gap); }
-.app .shell :is(.analysis-filter-card, .spectrum-toolbar) { padding: var(--workspace-panel-pad); gap: var(--workspace-panel-gap); }
-.app .shell .analysis-filter-top { gap: var(--workspace-control-gap); }
-.app .shell .analysis-filter-bottom { border-top: 0; padding-top: 0; }
-.app .shell :is(.analysis-search-lg, .spectrum-search) { height: 42px; background: var(--surface-2); border-radius: 6px; }
-.app .shell .analysis-action-group { gap: var(--workspace-control-gap); }
-.app .shell .analysis-selection-meta { display: none; }
-.app .shell .analysis-action-menu-toggle { width: auto; min-width: 0; flex: 0 0 auto; }
+.app .shell .spectrum-toolbar { padding: var(--workspace-panel-pad); gap: var(--workspace-panel-gap); }
+.app .shell .spectrum-search { height: 42px; background: var(--surface-2); border-radius: 6px; }
 .app .shell .analysis-sort-toggle { flex: 0 0 auto; height: 32px; min-width: 56px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .app .shell .analysis-sort-toggle:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .app .shell .analysis-page .analysis-sheet-tab { border-radius: 6px; }
@@ -124,11 +119,7 @@
 .app .shell .spectrum-search .spectrum-mode-switch::before { display: none; }
 .app .shell .spectrum-search .spectrum-mode-btn { height: 28px; border-radius: 5px; }
 .app .shell :is(.spectrum-mode-btn.is-active, .spectrum-icon-btn.is-active) { background: var(--accent); color: #fff; border-color: var(--accent); }
-.app .shell .analysis-page .analysis-search-lg { display: flex; flex-wrap: nowrap; }
-.app .shell .analysis-page #analysisSearchInput { flex: 1 1 0; width: 0; min-width: 0; }
-.app .shell .analysis-page .analysis-search-mode { display: flex; flex: 0 0 auto; width: auto; height: 32px; grid-column: auto; padding: 0; background: transparent; }
-.app .shell .analysis-page .analysis-search-mode::before { content: none; }
-.app .shell .analysis-page .analysis-search-mode-btn { width: auto; height: 32px; padding: 0 12px; border: 0; border-radius: 0; color: var(--accent); background: transparent; white-space: nowrap; }
+.app .shell .analysis-page .analysis-search-mode-btn { color: var(--accent); background: transparent; }
 .app .shell .analysis-page .analysis-search-mode-btn:hover { color: var(--text); background: transparent; }
 .app .shell .analysis-page .analysis-search-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app .shell :is(.analysis-toolbar-btn-primary, .inspection-report-upload-btn) .ti { color: inherit; }
@@ -276,22 +267,22 @@
 
   .app .shell .inspection-report-list-view { width: 300px; min-width: 240px; }
 }
-/* The phone drawer floats too; its closed position clears the outer gutter. */
+/* Phones retain the edge-to-edge drawer; desktop and tablet keep their cards. */
 @media (max-width: 720px) {
   .app .shell .sidebar {
-    inset: var(--workspace-page-pad) auto var(--workspace-page-pad) var(--workspace-page-pad);
+    inset: 0 auto 0 0;
     margin: 0;
-    height: auto;
-    max-height: calc(100% - 2 * var(--workspace-page-pad));
+    height: 100%;
+    max-height: 100%;
+    border: 0;
+    border-radius: 0;
   }
   .app .shell:not(.sidebar-open) .sidebar {
-    transform: translateX(calc(-100% - var(--workspace-page-pad)));
+    transform: translateX(-100%);
   }
 }
 @media (max-width: 600px) {
   .app .shell { --workspace-page-pad: 12px; --workspace-panel-gap: 12px; --workspace-panel-pad: 12px; }
-  .app .shell .analysis-action-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .app .shell .analysis-search-lg { flex-basis: 100%; min-width: 0; }
 
   .app .shell .inspection-report-list-view { width: 100%; min-width: 0; }
   .app .shell .config-actions-panel { flex-wrap: wrap; padding: 12px; }

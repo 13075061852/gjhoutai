@@ -17,12 +17,16 @@ describe('floating sidebar card', () => {
     expect(sidebar).toContain('border-radius: 10px');
     expect(sidebar).toContain('overflow: hidden');
   });
-  it('keeps the mobile drawer inset and completely offscreen when closed', () => {
-    const mobile = css.slice(css.indexOf('/* The phone drawer floats too;'));
+  it('restores the edge-to-edge phone drawer and keeps it completely offscreen when closed', () => {
+    const mobile = css.slice(css.indexOf('/* Phones retain the edge-to-edge drawer;')).split('@media (max-width: 600px)')[0];
     expect(mobile).toContain('@media (max-width: 720px)');
-    expect(mobile).toContain('inset: var(--workspace-page-pad) auto var(--workspace-page-pad) var(--workspace-page-pad)');
+    expect(mobile).toContain('inset: 0 auto 0 0');
     expect(mobile).toContain('margin: 0');
-    expect(mobile).toContain('height: auto');
-    expect(mobile).toContain('transform: translateX(calc(-100% - var(--workspace-page-pad)))');
+    expect(mobile).toContain('height: 100%');
+    expect(mobile).toContain('max-height: 100%');
+    expect(mobile).toContain('border: 0');
+    expect(mobile).toContain('border-radius: 0');
+    expect(mobile).toContain('transform: translateX(-100%)');
+    expect(mobile).not.toContain('calc(-100%');
   });
 });

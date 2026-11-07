@@ -78,9 +78,10 @@ test('registers the spectrum tool so the kernel can expose it to the model', () 
   assert.ok(tool.parameters.properties.tag);
 });
 
-test('exposes one tool per real page data domain and nothing else', () => {
+test('exposes only real page data tools, controlled actions and file generation', () => {
   const names = businessTools.map((tool) => tool.name);
   assert.deepEqual([...names].sort(), [
+    'create_output_file',
     'data_overview',
     'list_ash_records',
     'list_inspection_reports',

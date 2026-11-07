@@ -144,6 +144,9 @@ export function spectrumImageTools(context = {}, { getRecords = spectrumRecords,
         const data = await readBoundedImage(response, requestSignal);
         if (!matchesMime(data, mimeType)) return fail('invalid_image_bytes', '图片内容与类型不符，未核验类型');
         const evidence = { mimeType, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+        // Only image bytes actually read under this account may be embedded in this run's report.
+        context.reportImages ??= new Map();
+        context.reportImages.set(id, { id, title: record.title, date: record.date, registeredType: record.spectrumType, mimeType, data });
         return {
           content: [
             { type: 'text', text: JSON.stringify({

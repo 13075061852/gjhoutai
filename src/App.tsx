@@ -6,6 +6,7 @@ import { authClient, type AppUser } from './services/auth';
 import { hydrateCloudBackedLocalStorage } from './services/cloud-sync';
 import { normalizeSafeAvatarUrl } from './utils/avatarSecurity';
 import { mountIconParkAdapter } from './utils/iconParkAdapter';
+import './styles/pages/auth-home.css';
 
 const ASSET_BASE_URL = String(import.meta.env.BASE_URL || '/');
 const asset = (name: string): string => `${ASSET_BASE_URL}${name}`;
@@ -45,7 +46,7 @@ function AuthIcon({ icon, size = 20, strokeWidth = 4, className }: { icon: AuthI
   );
 }
 
-function AuthBrandPanel({ headline, description }: { headline: ReactNode; description: string }) {
+function AuthBrandPanel({ headline, description, visual = false }: { headline: ReactNode; description: string; visual?: boolean }) {
   return (
     <section className="auth-brand">
       <div className="auth-brand__content">
@@ -61,6 +62,15 @@ function AuthBrandPanel({ headline, description }: { headline: ReactNode; descri
           <h1>{headline}</h1>
           <p>{description}</p>
         </div>
+        {visual ? (
+          <figure className="auth-material">
+            <img src={asset('images/polymer-lab-hero.webp')} alt="实验室中的半透明聚合物粒子与玻璃器皿" width="1400" height="933" fetchPriority="high" />
+            <figcaption>
+              <span>材料的每一种可能，都有数据可循。</span>
+              <span>POLYMER MATERIALS</span>
+            </figcaption>
+          </figure>
+        ) : null}
         <ul className="auth-brand__features">
           {AUTH_HIGHLIGHTS.map((item) => (
             <li key={item.title}>
@@ -105,14 +115,16 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
   }
 
   return (
-    <main className="auth-shell">
+    <main className="auth-shell auth-shell--login">
       <AuthBrandPanel
+        visual
         headline={<>塑料粒子<br />测试分析平台</>}
-        description="物性分析、图谱管理与 AI 协作，一站式连接材料数据。"
+        description="连接物性、图谱与 AI，让每一份材料数据成为决策依据。"
       />
       <section className="auth-panel">
         <div className="auth-card">
           <header className="auth-card__head">
+            <span className="auth-home-welcome">欢迎回来</span>
             <h2>登录工作台</h2>
             <p>使用管理员分配的工作账号登录</p>
           </header>
@@ -182,6 +194,10 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
             </Button>
           </form>
           <p className="auth-card__note">首次登录需修改初始密码；忘记密码请联系系统管理员。</p>
+          <div className="auth-home-security">
+            <AuthIcon icon={Shield} size={16} />
+            <span>内部工作平台 · 仅限授权成员访问</span>
+          </div>
         </div>
       </section>
     </main>

@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { isAiFileHref, renderAiFileCard } from './aiFiles';
 
 export type AiMarkdownOptions = {
   /** 把平台相对地址（/gjhoutai/api/...）解析成当前环境可访问的地址。 */
@@ -6,6 +7,7 @@ export type AiMarkdownOptions = {
   /** Prepared changes already have an authoritative confirmation table below the answer. */
   /** Canonical server-selected gallery owns these platform image slots. */
   managedSpectrumPrefixes?: readonly string[];
+  managedFileUrls?: readonly string[];
 };
 
 /** Answer-only renderer: trusted UI wrappers, never model-supplied HTML. */
@@ -75,6 +77,26 @@ md.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const caption = token.meta?.captionAlreadyVisible ? '' : `<span class="ai-image-caption">${alt}</span>`;
   return `<a class="ai-image-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="打开图片：${alt}">${caption}<img class="ai-image" src="${href}" alt="${alt}" loading="lazy" decoding="async"></a>`;
 };
+// Replace file links with one consistent preview/download card; model HTML remains disabled.
+md.core.ruler.after('inline', 'ai_file_cards', state => {
+  const env = state.env as AiMarkdownOptions | undefined;
+  const resolve = env?.resolveUrl || ((url: string) => url);
+  for (const token of state.tokens) {
+    const children = token.children;
+    if (token.type !== 'inline' || !children) continue;
+    for (let index = children.length - 1; index >= 0; index--) {
+      if (children[index].type !== 'link_open') continue;
+      const raw = children[index].attrGet('href') || '';
+      if (!safeUrl(resolve(raw)) || !isAiFileHref(raw)) continue;
+      const close = children.findIndex((child, position) => position > index && child.type === 'link_close');
+      if (close < 0 || children.slice(index+1,close).some(child => child.type === 'image')) continue;
+      const label = plainInlineText(children.slice(index+1,close)) || '文件';
+      const replacement = new state.Token('html_inline','',0);
+      replacement.content = env?.managedFileUrls?.some(url => resolve(url) === resolve(raw)) ? '' : renderAiFileCard({ name: label, url: raw },resolve);
+      children.splice(index,close-index+1,replacement);
+    }
+  }
+});
 // A name in Markdown alt text is normally invisible. Show it unless the same
 // name is already the immediately preceding heading/paragraph (never delete source text).
 md.core.ruler.after('inline', 'ai_image_captions', (state) => {

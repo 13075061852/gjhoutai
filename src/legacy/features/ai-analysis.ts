@@ -15,6 +15,9 @@ import { submitBusinessAction, type BusinessProposal } from '../../services/busi
 import { refreshBusinessData } from '../../utils/refreshBusinessData';
 import { patchAiChildren, patchAiTurn } from '../../utils/aiStreamDom';
 import { mountAiImagePreview } from '../../utils/aiImagePreview';
+import { mountAiFilePreview } from '../../utils/aiFilePreview';
+import { parseAiFile, renderAiFileCard, type AiFile } from '../../utils/aiFiles';
+import '../../styles/pages/ai-files.css';
 import '../../styles/pages/ai-analysis.css';
 import '../../styles/pages/ai-business-actions.css';
 import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, renderSpectrumGalleries } from '../../utils/aiSpectrumGallery';
@@ -37,6 +40,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     { title: '查材料图谱', detail: '图谱分析 · 按 FTIR、DSC、TGA 检索图谱', icon: 'ti-chart-line', question: '找一下最近的 DSC 图谱，列出编号、分类和日期，并把图片展示出来。' },
     { title: '查检测报告', detail: '检测报告 · 查看记录与原始文件', icon: 'ti-files', question: '最近有哪些检测报告？列出标题、分类、时间和可以打开的文件。' },
     { title: '查灰份记录', detail: '办事记录 · 按批号查看灰份检测明细', icon: 'ti-clipboard-list', question: '最近的灰份检测记录有哪些？列出名称、批号和各坩埚的灰份含量。' },
+    { title: '生成产品报告', detail: '内置参考模板 · 按实际证据裁剪章节', icon: 'ti-file-text', question: '我想使用内置产品分析参考模板生成 PDF 报告。请先确认我要分析的型号或样品，再根据实际查询到的资料组织章节，区分实测与推断，不补造缺失试验。' },
   ];
 
   type ToolStep = { id?: string; name: string; status: 'running' | 'done' | 'error' | 'stopped'; result?: string; args?: unknown };
@@ -45,6 +49,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     role: 'user' | 'assistant';
     text: string;
     attachments?: AiAttachment[];
+    artifacts?: AiFile[];
     retiredBusinessChange?: boolean;
     businessProposals?: BusinessProposal[];
     projectActions?: AiProjectAction[];
@@ -74,11 +79,12 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
   let paintTimer = 0;
   let bindings: AbortController | null = null;
   let unmountImagePreview: (() => void) | null = null;
+  let unmountFilePreview: (() => void) | null = null;
   let refs: Record<string, any> = {};
 
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const escapeHtml = (value: unknown) => App.utils?.escapeHtml?.(value) ?? String(value ?? '');
-  const markdown = (value: string, galleries: AiSpectrumGallery[] = []) => renderAiMarkdown(value, { resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries) });
+  const markdown = (value: string, galleries: AiSpectrumGallery[] = [], artifacts: AiFile[] = []) => renderAiMarkdown(value, { resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries), managedFileUrls: artifacts.map(file => file.url) });
   const uid = () => (typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
   const formatTime = (value: number) => {
@@ -116,6 +122,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
               role: turn.role,
               text: String(turn.text || ''),
               attachments: Array.isArray(turn.attachments) ? turn.attachments : [],
+              artifacts: Array.isArray(turn.artifacts) ? turn.artifacts.map(parseAiFile).filter(Boolean).slice(-8) : [],
               plan: turn.plan ? String(turn.plan) : '',
               tools: Array.isArray(turn.tools) ? turn.tools.map((tool: ToolStep) => ({ ...tool, status: tool.status === 'running' ? 'stopped' : tool.status })) : [],
               state: turn.state === 'streaming' ? 'stopped' : (turn.state || 'done'),
@@ -275,8 +282,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     if (attachment.kind === 'image' && url) {
       return `<a class="ai-analysis-message-image" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="打开图片：${name}"><img src="${url}" alt="${name}" loading="lazy" decoding="async"></a>`;
     }
-    const icon = attachment.kind === 'text' ? 'ti-file-text' : 'ti-paperclip';
-    return `<a class="ai-analysis-message-file" href="${url}" target="_blank" rel="noopener noreferrer" download><i class="ti ${icon}" aria-hidden="true"></i><span>${name}</span><span class="ai-analysis-message-file-size">${formatBytes(attachment.size || 0)}</span></a>`;
+    return renderAiFileCard(attachment, aiAnalysis.resolveAssetUrl);
   };
 
   const renderTurn = (turn: Turn, index: number) => {
@@ -292,7 +298,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     const state = stateText ? `<span class="ai-analysis-state" role="status">${turn.state === 'streaming' ? '<span class="ai-status-dot" aria-hidden="true"></span>' : ''}${escapeHtml(stateText)}</span>` : '';
     const question = activeSession()?.turns.slice(0, index).reverse().find(item => item.role === 'user')?.text || '';
     const galleries = selectSpectrumGalleries(turn.spectrumGalleries || [], question);
-    const body = (turn.text ? markdown(turn.text, galleries) : '')
+    const body = (turn.text ? markdown(turn.text, galleries, turn.artifacts) : '')
       + (turn.state === 'streaming' ? '' : renderSpectrumGalleries(galleries, aiAnalysis.resolveAssetUrl));
     const error = turn.error ? `<div class="ai-analysis-error"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${escapeHtml(turn.error)}</span></div>` : '';
     const tokens = formatTokens(turn.usage);
@@ -309,6 +315,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
         </div>
         ${tools.panel}
         <div class="ai-analysis-text">${body}</div>
+        ${turn.artifacts?.length ? `<section class="ai-output-files" aria-label="生成的文件"><div class="ai-output-files-heading"><span>生成文件</span><span>${turn.artifacts.length} 个</span></div>${turn.artifacts.map(file => renderAiFileCard(file, aiAnalysis.resolveAssetUrl)).join('')}</section>` : ''}
         ${renderAiProjectActions(turn.projectActions || [], turn.state === 'streaming')}
         ${renderBusinessActions(turn.businessProposals || [], turn.state === 'streaming')}
         ${turn.retiredBusinessChange ? '<p class="ai-analysis-state">历史业务变更卡片已失效，请重新准备。</p>' : ''}
@@ -466,6 +473,10 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
           step.result = event.result;
         } else {
           turn.tools.push({ id: event.toolCallId, name: event.name, status: event.isError ? 'error' : 'done', result: event.result, args: undefined });
+        }
+        if (event.name === 'create_output_file' && !event.isError) {
+          const artifact = parseAiFile(event.artifact);
+          if (artifact) turn.artifacts = [...(turn.artifacts || []).filter(file => file.id !== artifact.id), artifact].slice(-8);
         }
         if (event.name === 'list_spectrum_records' && !event.isError) {
           const gallery = parseSpectrumGallery(event.spectrumGallery);
@@ -694,7 +705,10 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
   const bind = () => {
     bindings = new AbortController();
     const options = { signal: bindings.signal };
-    if (refs.thread) unmountImagePreview = mountAiImagePreview(refs.thread);
+    if (refs.thread) {
+      unmountImagePreview = mountAiImagePreview(refs.thread);
+      unmountFilePreview = mountAiFilePreview(refs.thread, aiAnalysis.resolveAssetUrl);
+    }
     refs.form?.addEventListener('submit', (event) => {
       event.preventDefault();
       submit();
@@ -939,6 +953,8 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
   const cleanup = () => {
     unmountImagePreview?.();
     unmountImagePreview = null;
+    unmountFilePreview?.();
+    unmountFilePreview = null;
     closeHistory();
     stopAnalysis();
     const session = activeSession();

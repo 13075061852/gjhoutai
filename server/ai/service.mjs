@@ -21,6 +21,7 @@ import { config, uploadsDir } from './config.mjs';
 import { queryOne } from './data.mjs';
 import { projectAccess } from './project-access.mjs';
 import { historyStore } from './history.mjs';
+import { outputStore } from './files.mjs';
 import { abortRun, describeModel, getRun, listThreads, searchWeb, startRun, stats } from './runtime.mjs';
 
 const SESSION_COOKIE = 'gjh_session';
@@ -321,6 +322,20 @@ const handle = async (request, response) => {
         url: `${config.appBasePath}/api/ai/uploads/${record.id}`,
       },
     }, cors);
+  }
+
+  const outputFile = route.match(/^\/files\/([^/]+)$/);
+  if (request.method === 'GET' && outputFile) {
+    const result = await outputStore().read(user.id, outputFile[1]);
+    if (!result) return sendJson(response, 404, { error: 'file_not_found' }, cors);
+    const { record, data } = result;
+    response.writeHead(200, {
+      ...cors, 'content-type': record.type, 'content-length': data.length,
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(record.name)}`,
+      'content-security-policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+      'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store',
+    });
+    return response.end(data);
   }
 
   const upload = route.match(/^\/uploads\/([^/]+)$/);

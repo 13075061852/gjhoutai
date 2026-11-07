@@ -41,6 +41,41 @@ export const cloudStorage = {
 
   async putPropertyData<T>(data: T, sourceFile: File | null = null, onProgress?: (percent: number) => void): Promise<boolean> {
     try {
+      if (sourceFile && sourceFile.size <= 14 * 1024 * 1024) {
+        // A small hash check avoids re-sending an unchanged workbook and backup.
+        let supported = true;
+        if (globalThis.crypto?.subtle) {
+          const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await sourceFile.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('');
+          const check = await fetchWithTimeout(buildUrl(`/api/property-data/import?sha256=${hash}&fileName=${encodeURIComponent(sourceFile.name)}`), { credentials: 'include' });
+          supported = check.status !== 404 && check.status !== 405;
+          if (supported && !check.ok) return false;
+          if (supported && (await check.json()).unchanged === true) {
+            onProgress?.(100);
+            return true;
+          }
+        }
+        if (supported) {
+          const form = new FormData();
+          const json = new Blob([JSON.stringify(data)], { type: 'application/json' });
+          if (typeof CompressionStream !== 'undefined') {
+            const compressed = await new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+            form.append('data', new Blob([compressed], { type: 'application/gzip' }), 'data.json.gz');
+          } else {
+            form.append('data', json, 'data.json');
+          }
+          form.append('file', sourceFile);
+          const combined = await fetchWithTimeout(buildUrl('/api/property-data/import'), {
+            method: 'PUT', credentials: 'include', body: form,
+          }, UPLOAD_FETCH_TIMEOUT_MS);
+          // Fall back only when talking to an older server, never after a failed write.
+          if (combined.status !== 404 && combined.status !== 405) {
+            console.info('[property-analysis] upload server timing', combined.headers.get('server-timing'));
+            if (!combined.ok) return false;
+            onProgress?.(100);
+            return true;
+          }
+        }
+      }
       const response = await fetchWithTimeout(buildUrl('/api/property-data'), {
         method: 'PUT',
         credentials: 'include',

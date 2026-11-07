@@ -109,16 +109,17 @@ describe('AI answer output types', () => {
     const element = document.createElement('div');
     element.innerHTML = html;
     expect(element.querySelector('img.ai-image')?.getAttribute('src')).toBe('https://www.kingpolymer.com/gjhoutai/api/blob/spectrum/upload-1');
-    expect(element.querySelector('a.ai-file-link')?.getAttribute('href')).toBe('https://www.kingpolymer.com/gjhoutai/api/inspection-reports/abc/file');
+    expect(element.querySelector('[data-ai-file-download]')?.getAttribute('href')).toBe('https://www.kingpolymer.com/gjhoutai/api/inspection-reports/abc/file');
   });
-  it('renders platform file links as file cards but leaves external links plain', () => {
+  it('renders platform and external file links as preview/download cards', () => {
     const report = root('[A609091 320G6-B1S.pdf](/gjhoutai/api/inspection-reports/abc/file)');
-    expect(report.querySelector('a.ai-file-link')).not.toBeNull();
-    expect(report.querySelector('a.ai-file-link i.ti-paperclip')).not.toBeNull();
+    expect(report.querySelector('.ai-file-card')).not.toBeNull();
+    expect(report.querySelector('[data-ai-file-preview]')).not.toBeNull();
+    expect(report.querySelector('[data-ai-file-download]')).not.toBeNull();
     const external = root('[来源](https://example.com/a.pdf)');
-    expect(external.querySelector('a.ai-file-link')).toBeNull();
+    expect(external.querySelector('.ai-file-card')).not.toBeNull();
     const image = root('[查看](/gjhoutai/api/blob/spectrum/upload-2.png)');
-    expect(image.querySelector('a.ai-file-link')).toBeNull();
+    expect(image.querySelector('.ai-file-card')).not.toBeNull();
   });
   it('handles partial streaming tables and fences without invalid wrappers or exceptions', () => {
     for (const text of ['', '| 型号 | 数量 |\n|---|---|\n| 320G6 |', '```json\n{"型号":', '## 标题\n\n>']) {

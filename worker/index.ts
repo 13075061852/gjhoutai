@@ -1,4 +1,5 @@
 import { fetchDeepSeekOfficialPricing } from './model-pricing';
+import { handlePropertyImport } from './property-import';
 
 import { withoutRetiredSearchConfig } from '../src/utils/retiredSearchConfig';
 
@@ -704,6 +705,11 @@ const application = {
     const user = await getSessionUser(request, env);
     if (!user) return withCors(request, env, unauthorized());
     if (user.mustChangePassword) return withCors(request, env, forbidden());
+
+    if (url.pathname === '/api/property-data/import') {
+      if (!can(user, 'state:read') || !canEditBusinessData(user)) return withCors(request, env, forbidden());
+      return withCors(request, env, await handlePropertyImport(request, env, user.id));
+    }
 
     if (url.pathname === '/api/property-data' || url.pathname === '/api/property-data/backup') {
       if (!can(user, 'state:read')) return withCors(request, env, forbidden());

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error Tests run in Node; browser app intentionally omits @types/node.
 import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('./pages/property-mobile.css', import.meta.url), 'utf8');
+const toolbar = readFileSync(new URL('./pages/property-toolbar.css', import.meta.url), 'utf8');
 
 describe('property analysis mobile layout', () => {
   it('toggles forward and reverse sorting with a single button instead of a select', () => {
@@ -21,30 +22,29 @@ describe('property analysis mobile layout', () => {
   });
 
   it('shares control height, corner radius and spacing across desktop and tablet', () => {
-    expect(css).toContain('--analysis-control-height: 42px;');
-    expect(css).toContain('--analysis-control-height: 38px;');
-    expect(css).toContain('--analysis-control-radius: 6px;');
-    expect(css).toContain('--analysis-control-gap: 8px;');
-    expect(css).toMatch(/\.analysis-search-lg,\s*\.app \.shell \.analysis-page \.analysis-action-menu-toggle \{\s*height: var\(--analysis-control-height\);\s*min-height: var\(--analysis-control-height\);\s*border-radius: var\(--analysis-control-radius\);\s*box-sizing: border-box;/);
-    expect(css).toContain('.analysis-filter-top { align-items: center; gap: var(--analysis-control-gap); }');
-    expect(css).toContain('.analysis-search-mode-btn { border-radius: var(--analysis-control-radius); font-size: 12px; }');
+    expect(toolbar).toContain('--property-toolbar-height: 42px;');
+    expect(toolbar).toContain('.analysis-sheet-tab { --property-control-height: 32px;');
+    expect(toolbar.match(/--property-toolbar-height:/g)).toHaveLength(1);
+    expect(toolbar).toContain('--property-toolbar-radius: 6px;');
+    expect(toolbar).toContain('--property-toolbar-gap: 8px;');
+    expect(toolbar).toContain('.analysis-search-lg, .analysis-toolbar-btn, .analysis-sheet-tab, .analysis-action-menu-toggle)');
   });
 
   it('places tablet actions beside search, above categories, matching phone', () => {
-    const tablet = css.split('@media (min-width: 721px) and (max-width: 980px) {')[1]?.split('/* Phone analysis')[0];
+    const tablet = toolbar.split('@media (max-width: 980px) {')[1];
     expect(tablet).toBeTruthy();
     expect(tablet).toContain('grid-template-columns: minmax(0, 1fr) auto;');
-    expect(tablet).toContain('.analysis-filter-bottom { display: contents; }');
+    expect(tablet).toContain('.analysis-filter-bottom { display: contents;');
     expect(tablet).toContain('.analysis-search-lg { grid-column: 1; grid-row: 1;');
-    expect(tablet).toContain('.analysis-status-row { grid-column: 2; grid-row: 1; position: relative;');
+    expect(tablet).toContain('.analysis-status-row { display: flex; grid-column: 2; grid-row: 1; position: relative;');
     expect(tablet).toContain('.analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2;');
   });
 
   it('keeps search and a single mode toggle on one row', () => {
-    expect(css).toContain('grid-template-columns: 16px minmax(0, 1fr) auto');
-    expect(css).toContain('grid-template-rows: 28px;');
-    expect(css).toContain('#analysisSearchInput { grid-row: 1');
-    expect(css).toContain('grid-row: 1; grid-column: 3');
+    expect(toolbar).toContain('grid-template-columns: 16px minmax(0, 1fr) auto');
+    expect(toolbar).toContain('grid-template-rows: minmax(0, 1fr);');
+    expect(toolbar).toMatch(/#analysisSearchInput \{\s*grid-column: 2;\s*grid-row: 1;/);
+    expect(toolbar).toMatch(/\.analysis-search-mode \{\s*grid-column: 3;\s*grid-row: 1;/);
     const markup = readFileSync(new URL('../legacy/legacyMarkup.ts', import.meta.url), 'utf8');
     expect(markup).toContain('data-search-mode-toggle');
     expect(markup).not.toContain('data-search-mode=');
@@ -54,15 +54,11 @@ describe('property analysis mobile layout', () => {
   });
 
   it('compacts the filter card and removes the internal divider', () => {
-    expect(css).toContain('grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px; gap: 8px;');
-    expect(css).toContain('.analysis-filter-bottom { display: contents; border-top: 0;');
-    expect(css).toContain('.app .shell .analysis-page .analysis-action-group { display: none; }');
-    expect(css).toContain('.analysis-filter-card > input[hidden] { display: none; }');
-    expect(css).toContain('height: 38px;');
-    expect(css).toContain('.analysis-status-row { grid-column: 2; grid-row: 1;');
-    expect(css).toContain('.analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2;');
-    const workspace = readFileSync(new URL('./layout/workspace.css', import.meta.url), 'utf8');
-    expect(workspace).toContain('.analysis-selection-meta { display: none; }');
+    expect(toolbar).toContain('.analysis-filter-bottom { display: contents; border: 0; padding: 0; }');
+    expect(toolbar).toContain('.analysis-action-group { display: none; }');
+    expect(toolbar).toContain('.analysis-filter-card > input[hidden] { display: none; }');
+    expect(toolbar).toContain('.analysis-status-row { display: flex; grid-column: 2; grid-row: 1;');
+    expect(toolbar).toContain('.analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2;');
   });
   it('keeps action menu text readable in hovered, selected and disabled states', () => {
     const workspace = readFileSync(new URL('./layout/workspace.css', import.meta.url), 'utf8');

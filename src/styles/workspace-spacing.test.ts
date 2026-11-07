@@ -45,7 +45,7 @@ describe('workspace spacing contracts', () => {
   });
 
   it('keeps the query mode switch text-only, including hover, with a keyboard focus indicator', () => {
-    expect(css).toMatch(/\.analysis-search-mode-btn \{[^}]*border: 0;[^}]*color: var\(--accent\); background: transparent;/);
+    expect(css).toMatch(/\.analysis-search-mode-btn \{ color: var\(--accent\); background: transparent;/);
     expect(css).toContain('.analysis-search-mode-btn:hover { color: var(--text); background: transparent; }');
     expect(css).toContain('.analysis-search-mode-btn:focus-visible { outline: 2px solid var(--accent);');
     const palette = readFileSync(new URL('./foundation/theme-colors.css', import.meta.url), 'utf8');

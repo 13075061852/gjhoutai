@@ -193,6 +193,7 @@ const mapSessionEvent = (run, event) => {
         ...(event.result?.details?.projectAction ? { projectAction: event.result.details.projectAction } : {}),
         ...(event.result?.details?.proposal ? { proposal: event.result.details.proposal } : {}),
         ...(event.result?.details?.spectrumGallery ? { spectrumGallery: event.result.details.spectrumGallery } : {}),
+        ...(event.result?.details?.artifact ? { artifact: event.result.details.artifact } : {}),
       });
     case 'message_end': {
       const message = event.message;
@@ -275,7 +276,10 @@ const finishRun = (run, status, error = '') => {
   run.cleanup();
   run.push({ type: 'done', status, error: error || undefined, usage: run.usage ?? undefined });
   const entry = sessions.get(run.threadKey);
-  if (entry) entry.busy = false;
+  if (entry) {
+    entry.busy = false;
+    entry.toolContext.reportImages?.clear();
+  }
 };
 
 export const getRun = (id) => runs.get(String(id)) ?? null;
@@ -322,6 +326,8 @@ export async function startRun({ user, prompt, threadId, attachments, sessionCoo
   entry.toolContext.question = question;
   entry.toolContext.supportsImages = Array.isArray(entry.session.model?.input) && entry.session.model.input.includes('image');
   entry.toolContext.spectrumImageReads = 0;
+  entry.toolContext.generatedFiles = 0;
+  entry.toolContext.reportImages = new Map();
   entry.toolContext.attachmentIds = [...new Set([...(entry.toolContext.attachmentIds || []), ...files.map((file) => file.id)])].slice(-100);
 
   const run = new AiRun({ user, prompt: question, threadKey, attachments: files });

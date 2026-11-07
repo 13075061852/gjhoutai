@@ -3,6 +3,7 @@
  * 不接受任意 SQL，变更只能由用户在独立确认接口提交。
  */
 import { Type } from 'typebox';
+import { outputFileTools } from './files.mjs';
 import { projectTools } from './project-tools.mjs';
 import { businessWriteTools } from './write-tools.mjs';
 import { spectrumImageTools, buildSpectrumListing } from './spectrum-tools.mjs';
@@ -222,6 +223,6 @@ const businessToolsBase = [
 export const businessToolsFor = (context = {}) => [
   ...businessToolsBase.map(tool => tool.name === 'list_spectrum_records'
     ? { ...tool, execute: (_id, params) => guard(() => spectrumListResult(params, context)) } : tool),
-  ...spectrumImageTools(context), ...projectTools(context), ...businessWriteTools(context),
+  ...spectrumImageTools(context), ...projectTools(context), ...businessWriteTools(context), ...outputFileTools(context),
 ];
 export const businessTools = businessToolsFor();

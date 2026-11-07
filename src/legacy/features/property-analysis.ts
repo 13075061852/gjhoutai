@@ -1,6 +1,7 @@
 import { getLegacyApp } from '../core/app-context';
 import '../../styles/pages/property-analysis.css';
 import '../../styles/pages/property-mobile.css';
+import '../../styles/pages/property-toolbar.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { getCompactPagination } from '../../utils/compactPagination';
 import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
@@ -32,6 +33,8 @@ import {
   const REPORT_SEAL_POSITION_STORAGE_KEY = LOCAL_STORAGE_KEYS.propertyReportSealPosition;
   const REPORT_SEAL_DEFAULT = { x: 428, y: 760, size: 150, rotation: 0 };
   let reportSealImagePromise = null;
+  let excelImporting = false;
+  let xlsxLoadPromise: Promise<any> | null = null;
   const HEADER_LABELS = {
     型号: '型号',
     批次: '批次',
@@ -541,10 +544,7 @@ import {
         activeSheetName,
         exportedAt: new Date().toISOString(),
       },
-      sheets: {
-        raw,
-        merged: JSON.parse(JSON.stringify(raw)),
-      },
+      sheets: { raw },
       currentView: {
         processedData: activeSheetName ? normalizeRows(raw[activeSheetName]) : [],
         compareItems: [],
@@ -608,7 +608,10 @@ import {
     script.src = src;
     script.async = true;
     script.onload = () => resolve(globalName ? window[globalName] : true);
-    script.onerror = () => reject(new Error('脚本加载失败'));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error('脚本加载失败'));
+    };
     document.head.appendChild(script);
   });
 
@@ -616,9 +619,12 @@ import {
     if (window.XLSX) return window.XLSX;
 
     try {
-      await loadScriptOnce('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'XLSX');
+      // Same-origin, versioned vendor asset: importing never depends on an overseas CDN.
+      xlsxLoadPromise ||= loadScriptOnce(`${String(import.meta.env.BASE_URL || '/')}vendor/xlsx-0.20.3.full.min.js`, 'XLSX');
+      await xlsxLoadPromise;
     } catch {
-      throw new Error('Excel解析库未加载。当前网络或代理无法访问 SheetJS CDN，请稍后重试或使用可联网环境导入。');
+      xlsxLoadPromise = null;
+      throw new Error('Excel解析库加载失败，请刷新页面后重试。');
     }
 
     if (!window.XLSX) {
@@ -3191,21 +3197,38 @@ import {
   };
 
   const importExcelFile = async (file) => {
-    if (!file) return;
+    if (!file || excelImporting) return;
 
+    excelImporting = true;
+    if (refs.importExcelBtn) refs.importExcelBtn.disabled = true;
+    const startedAt = performance.now();
+    // Invalidate an older read so it cannot overwrite the newly imported workbook.
+    state.loadRequestId += 1;
     try {
       setUploadStatus('解析中');
+      // Give the browser a chance to paint before synchronous Excel parsing.
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
       const parsed = await parseExcelWorkbook(file);
-      setUploadStatus('上传中 0%');
+      const parsedAt = performance.now();
+      setUploadStatus('保存数据中');
       const saved = await cloudStorage.putPropertyData(parsed, file, (percent) => {
-        setUploadStatus(`上传中 ${percent}%`);
+        setUploadStatus(percent === 50 ? '备份原文件中' : '更新显示中');
       });
-      if (!saved) throw new Error('D1/R2 写入失败');
-      await loadData({ bustCache: true });
-      setUploadStatus('已同步成功');
+      if (!saved) throw new Error('数据保存或原文件备份失败，请重试');
+      const savedAt = performance.now();
+      setAnalysisData(parsed, { source: 'cloudflare', fileName: file.name });
+      setUploadStatus(`已同步成功 ${formatDuration(startedAt)}`);
+      console.info('[property-analysis] import timing', {
+        parseMs: Math.round(parsedAt - startedAt),
+        saveAndBackupMs: Math.round(savedAt - parsedAt),
+        totalMs: Math.round(performance.now() - startedAt),
+      });
     } catch (error) {
       setUploadStatus(`同步失败：${error?.message || '文件格式错误'}`);
       console.error('[property-analysis] Failed to parse Excel:', error);
+    } finally {
+      excelImporting = false;
+      if (refs.importExcelBtn) refs.importExcelBtn.disabled = false;
     }
   };
 
@@ -3353,6 +3376,7 @@ import {
   };
 
   const ensureLoaded = () => {
+    if (excelImporting) return;
     const isLoading = getStatusTone(state.uploadStatusText) === 'loading';
     const hasData = Boolean(state.data);
     const loadingFor = performance.now() - (state.loadingStartedAt || 0);
@@ -3607,6 +3631,8 @@ import {
     loadReportRanges();
     bind();
     const initialLoading = loadData();
+    // Warm the local parser after page initialization, before the user selects a file.
+    window.setTimeout(() => { void ensureXlsxLoaded().catch(() => {}); }, 1000);
     window.setTimeout(() => {
       if (document.querySelector('[data-page-section="property-analysis"]')?.classList.contains('active')) {
         ensureLoaded();

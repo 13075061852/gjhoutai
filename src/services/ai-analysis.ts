@@ -8,6 +8,7 @@
 import { DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout } from '../utils/fetch';
 import { parseAiProjectAction, type AiProjectAction } from '../utils/aiProjectActions';
 import type { BusinessProposal } from './business-actions';
+import type { AiFile } from '../utils/aiFiles';
 
 const API_BASE = String(import.meta.env.VITE_STORAGE_API_BASE || '').replace(/\/+$/, '');
 const buildUrl = (path: string) => `${API_BASE}${path}`;
@@ -56,7 +57,7 @@ export type AiRunEvent =
   | { seq: number; at: number; type: 'text'; delta: string; flush?: boolean }
   | { seq: number; at: number; type: 'thinking'; delta: string }
   | { seq: number; at: number; type: 'tool_start'; toolCallId: string; name: string; args: unknown }
-  | { seq: number; at: number; type: 'tool_end'; toolCallId: string; name: string; isError: boolean; result?: string; spectrumGallery?: AiSpectrumGallery; projectAction?: AiProjectAction; proposal?: BusinessProposal }
+  | { seq: number; at: number; type: 'tool_end'; toolCallId: string; name: string; isError: boolean; result?: string; artifact?: AiFile; spectrumGallery?: AiSpectrumGallery; projectAction?: AiProjectAction; proposal?: BusinessProposal }
   | { seq: number; at: number; type: 'usage'; usage: AiUsage }
   | { seq: number; at: number; type: 'status'; status: string; attempt?: number; message?: string; images?: number; files?: number }
   | { seq: number; at: number; type: 'done'; status: 'completed' | 'failed' | 'aborted'; error?: string; usage?: AiUsage };
@@ -80,6 +81,7 @@ export type AiAttachment = {
 
 /** 工具名 → 中文说明，用于界面展示「正在读取…」。 */
 export const AI_TOOL_LABELS: Record<string, string> = {
+  create_output_file: '生成文件',
   web_search: '联网搜索',
   url_context: '读取网页内容',
   data_overview: '读取数据概况',

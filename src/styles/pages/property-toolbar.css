@@ -1,0 +1,141 @@
+/* Single owner for property toolbar geometry: spectrum-matched row heights, one mobile breakpoint.
+   Colour/state styling stays in the page/theme files. Containers only change action density. */
+html .app .shell .analysis-page .analysis-filter-card {
+  --property-toolbar-height: 42px;
+  --property-control-height: var(--property-toolbar-height);
+  --property-toolbar-gap: 8px;
+  --property-toolbar-radius: 6px;
+  container: property-toolbar / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 16px;
+  gap: 12px;
+  position: relative;
+  overflow: visible;
+}
+html .app .shell .analysis-page .analysis-filter-card :is(.analysis-search-lg, .analysis-toolbar-btn, .analysis-sheet-tab, .analysis-action-menu-toggle) {
+  height: var(--property-control-height);
+  min-height: var(--property-control-height);
+  max-height: var(--property-control-height);
+  border-radius: var(--property-toolbar-radius);
+  box-sizing: border-box;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-filter-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--property-toolbar-gap);
+  min-width: 0;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-search-lg {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px 0 12px;
+  position: relative;
+  background: var(--surface-2);
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-search-lg > .ti { grid-column: 1; grid-row: 1; font-size: 16px; }
+html .app .shell .analysis-page .analysis-filter-card #analysisSearchInput {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: normal;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-search-mode {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  width: auto;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  overflow: visible;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-search-mode::before { display: none; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-search-mode-btn {
+  width: auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-action-group { display: flex; width: max-content; min-width: 0; align-items: center; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu-toggle { display: none; padding: 0 12px; gap: 6px; align-items: center; justify-content: center; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu {
+  --property-action-width: clamp(80px, calc((100cqi - 280px) / 6), 96px);
+  display: grid;
+  grid-template-columns: repeat(6, var(--property-action-width));
+  align-items: center;
+  gap: 6px;
+  position: static;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-toolbar-btn {
+  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+html .app .shell .analysis-page .analysis-filter-card .analysis-toolbar-btn :is(.ti, svg) { width: 14px; height: 14px; flex: 0 0 14px; font-size: 14px; line-height: 1; color: inherit; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-filter-bottom { display: flex; flex-wrap: nowrap; min-width: 0; min-height: 0; border-top: 0; padding-top: 0; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-sheet-tabs { display: flex; flex: 1 1 0; width: 100%; min-width: 0; flex-wrap: nowrap; align-items: center; gap: var(--property-toolbar-gap); padding: 0; overflow-x: auto; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-sheet-tab { --property-control-height: 32px; flex: 0 0 auto; min-width: 64px; padding: 0 12px; margin: 0; box-shadow: none; scroll-snap-align: start; transition: color .16s ease, background-color .16s ease, border-color .16s ease; }
+html .app .shell .analysis-page .analysis-filter-card .analysis-status-row,
+html .app .shell .analysis-page .analysis-filter-card .analysis-selection-meta,
+html .app .shell .analysis-page .analysis-filter-card > input[hidden] { display: none; }
+html .app .shell .analysis-page .analysis-filter-card :is(.analysis-toolbar-btn, .analysis-sheet-tab, .analysis-action-menu-toggle):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A very narrow desktop workspace keeps search usable and action names accessible. */
+@container property-toolbar (max-width: 660px) {
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu { --property-action-width: 36px; gap: 4px; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu .analysis-toolbar-btn > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* This breakpoint matches isMobileAnalysisLayout(); tablet and phone use the same geometry. */
+@media (max-width: 980px) {
+  html .app .shell .analysis-page .analysis-filter-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding: 12px; gap: var(--property-toolbar-gap); z-index: 30; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-filter-top,
+  html .app .shell .analysis-page .analysis-filter-card .analysis-filter-bottom { display: contents; border: 0; padding: 0; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-group { display: none; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-search-lg { grid-column: 1; grid-row: 1; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-status-row { display: flex; grid-column: 2; grid-row: 1; position: relative; width: auto; height: var(--property-toolbar-height); min-height: var(--property-toolbar-height); align-items: center; flex-wrap: nowrap; gap: 0; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu-toggle { display: inline-flex; width: auto; min-width: 0; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: 144px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--elev-3); gap: 6px; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu.is-open { display: grid; grid-template-columns: minmax(0, 1fr); }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu .analysis-toolbar-btn { justify-content: flex-start; padding-inline: 10px; }
+  html .app .shell .analysis-page .analysis-filter-card .analysis-action-menu .analysis-toolbar-btn > span { position: static; width: auto; height: auto; padding: 0; overflow: visible; clip-path: none; }
+}
+@media (prefers-reduced-motion: reduce) { html .app .shell .analysis-page .analysis-filter-card .analysis-sheet-tab { transition: none; } }

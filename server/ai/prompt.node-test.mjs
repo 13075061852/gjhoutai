@@ -24,7 +24,7 @@ test('asks for one precise query instead of near-duplicate parallel searches', (
   assert.match(prompt, /先构造一次精准查询/);
   assert.match(prompt, /不要并行发出多个近义重复的关键词/);
   const headings = prompt.split('\n').filter((line) => line.startsWith('## '));
-  assert.deepEqual(headings, ['## 主动查证与联网搜索（必须遵守）', '## 香港服务器三个项目权限（真实工具已接入）', '## 平台页面与可查数据（先知道有什么，再回答有没有）', '## 图谱类型核验（登记信息不等于图像识别）', '## 平台内部数据纪律（仅约束内部业务事实，不限制通用问答）', '## 数据隔离与来源安全', '## 附件、图片与文件的输出方式', '## 输出方式', '## 当前环境']);
+  assert.deepEqual(headings, ['## 主动查证与联网搜索（必须遵守）', '## 香港服务器三个项目权限（真实工具已接入）', '## 平台页面与可查数据（先知道有什么，再回答有没有）', '## 图谱类型核验（登记信息不等于图像识别）', '## 平台内部数据纪律（仅约束内部业务事实，不限制通用问答）', '## 数据隔离与来源安全', '## 附件、图片与文件的输出方式', '## 内置产品分析报告参考模板', '## 输出方式', '## 当前环境']);
 });
 
 test('knows the platform pages and requires the spectrum tool before claiming a chart is missing', () => {

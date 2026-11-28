@@ -201,7 +201,7 @@
       gap:12px;
       flex:0 0 auto;
     }
-    .pill-btn,.icon-btn,.time-chip{
+    .icon-btn{
       height:38px;
       border:1px solid var(--border);
       background:var(--surface);
@@ -220,7 +220,6 @@
       font-size:16px;
       line-height:1;
     }
-    .pill-btn strong{font-size:13px;color:var(--text);font-weight:600}
     .primary{
       border-color:var(--accent);
       background:var(--accent);
@@ -311,26 +310,17 @@
       font-weight:var(--font-weight-semibold);
       transition:color var(--mo-dur-fast) var(--mo-ease-standard);
     }
-    .pill-btn,
-    .icon-btn,
-    .time-chip{
+    .icon-btn{
       border-radius:var(--shape-sm);
       transition:border-color var(--mo-dur-fast) var(--mo-ease-standard),
                  background-color var(--mo-dur-fast) var(--mo-ease-standard),
                  color var(--mo-dur-fast) var(--mo-ease-standard),
                  box-shadow var(--mo-dur-fast) var(--mo-ease-standard);
     }
-    .icon-btn:hover:not(.is-active),
-    .pill-btn:hover:not(.primary){
+    .icon-btn:hover:not(.is-active){
       border-color:var(--control-border-hover);
       background:var(--surface-2);
       color:var(--text);
-    }
-    .pill-btn.primary{
-      box-shadow:0 1px 2px color-mix(in srgb, var(--accent) 34%, transparent);
-    }
-    .pill-btn.primary:hover{
-      box-shadow:0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent);
     }
     .mobile-menu-btn{ border-radius:var(--shape-sm); }
     .content{

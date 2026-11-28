@@ -13,7 +13,7 @@ import {
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
-import { authPath, config, ensureAgentDir, modelsPath, resolveModelRef, workspaceDir } from './config.mjs';
+import { authPath, config, configuredModelSpecs, ensureAgentDir, modelsPath, resolveModelRef, workspaceDir } from './config.mjs';
 import { buildPromptWithAttachments, safeAttachmentName, toImageContent, readTextAttachment, classifyAttachment } from './attachments.mjs';
 import { businessToolsFor } from './tools.mjs';
 import { buildSystemPrompt } from './prompt.mjs';
@@ -29,6 +29,7 @@ const directSearches = new Map();
 
 const sessions = new Map();
 const runs = new Map();
+const startingRuns = new Map();
 const seenEventTypes = new Set();
 
 let runtimePromise = null;
@@ -56,6 +57,10 @@ export async function describeModel() {
   try {
     const runtime = await getModelRuntime();
     const model = runtime.getModel(ref.providerId, ref.modelId);
+    const options = configuredModelSpecs().flatMap(spec => {
+      const available = runtime.getModel(ref.providerId, spec.id);
+      return available ? [{ id: available.id, name: available.name, input: available.input }] : [];
+    });
     return {
       ready: Boolean(model),
       reason: model ? '' : `模型 ${ref.providerId}:${ref.modelId} 不在目录中`,
@@ -63,6 +68,7 @@ export async function describeModel() {
       modelId: ref.modelId,
       name: model?.name ?? '',
       input: model?.input ?? [],
+      options,
       customEndpoint: Boolean(config.baseUrl),
     };
   } catch (error) {
@@ -75,10 +81,10 @@ export async function describeModel() {
   }
 }
 
-export const createBusinessSession = async ({ user, toolContext = {} }) => {
+export const createBusinessSession = async ({ user, toolContext = {}, model: selectedModel }) => {
   const runtime = await getModelRuntime();
   const ref = resolveModelRef();
-  const model = ref ? runtime.getModel(ref.providerId, ref.modelId) : undefined;
+  const model = selectedModel ?? (ref ? runtime.getModel(ref.providerId, ref.modelId) : undefined);
   if (!model) {
     throw httpError(503, `模型不可用：${config.modelRef || '未配置 AI_MODEL'}`);
   }
@@ -197,14 +203,24 @@ const mapSessionEvent = (run, event) => {
       });
     case 'message_end': {
       const message = event.message;
-      if (message?.role === 'assistant' && message.usage) {
+      if (message?.role !== 'assistant') return;
+      run.assistantStopReason = message.stopReason;
+      if (message.stopReason === 'error') {
+        run.modelError = /^402\b/.test(message.errorMessage ?? '')
+          ? '模型服务账户余额不足，请联系管理员。'
+          : '模型调用失败，请稍后重试。';
+      }
+      if (message.usage) {
         run.usage = message.usage;
         run.push({ type: 'usage', usage: message.usage });
       }
       return;
     }
+    case 'agent_settled':
+      if (event.aborted) run.assistantStopReason = 'aborted';
+      return;
     case 'auto_retry_start':
-      return run.push({ type: 'status', status: 'retrying', attempt: event.attempt, message: event.errorMessage });
+      return run.push({ type: 'status', status: 'retrying', attempt: event.attempt });
     case 'auto_retry_end':
       return run.push({ type: 'status', status: 'running' });
     case 'compaction_start':
@@ -225,6 +241,8 @@ class AiRun {
     this.attachments = attachments;
     this.status = 'running';
     this.error = '';
+    this.assistantStopReason = null;
+    this.modelError = '';
     this.usage = null;
     this.events = [];
     this.seq = 0;
@@ -297,28 +315,47 @@ export function listThreads(userId) {
     .map(([key, entry]) => ({ threadKey: key, busy: entry.busy, lastUsedAt: entry.lastUsedAt }));
 }
 
-export async function startRun({ user, prompt, threadId, attachments, sessionCookie }) {
+export async function startRun({ user, prompt, threadId, attachments, sessionCookie, modelId }) {
   const question = String(prompt ?? '').trim();
   const files = Array.isArray(attachments) ? attachments.slice(0, config.maxAttachments) : [];
   if (!question && !files.length) throw httpError(400, '缺少提问内容');
   if (question.length > config.maxPromptChars) throw httpError(413, `提问过长（上限 ${config.maxPromptChars} 字）`);
 
-  const active = [...runs.values()].filter((run) => run.status === 'running');
-  if (active.length >= config.maxConcurrentRuns) throw httpError(429, '当前分析任务过多，请稍后重试');
-  if (active.filter((run) => run.userId === user.id).length >= config.maxRunsPerUser) {
+  const threadKey = `${user.id}:${String(threadId || 'default').slice(0, 64)}`;
+  let entry = sessions.get(threadKey);
+  if (entry?.busy || startingRuns.has(threadKey)) throw httpError(409, '该会话正在分析中');
+  const activeUsers = [...startingRuns.values(), ...[...runs.values()].filter(run => !run.finished).map(run => run.userId)];
+  if (activeUsers.length >= config.maxConcurrentRuns) throw httpError(429, '当前分析任务过多，请稍后重试');
+  if (activeUsers.filter(id => id === user.id).length >= config.maxRunsPerUser) {
     throw httpError(429, '你已有正在进行的分析，请等待完成或先停止');
   }
 
-  const threadKey = `${user.id}:${String(threadId || 'default').slice(0, 64)}`;
-  let entry = sessions.get(threadKey);
-  if (entry?.busy) throw httpError(409, '该会话正在分析中');
-  if (!entry) {
-    if (sessions.size >= MAX_THREADS) throw httpError(503, '服务繁忙，请稍后重试');
-    const toolContext = { threadId: String(threadId || 'default').slice(0, 64), cookie: sessionCookie, attachmentIds: [] };
-    entry = { session: await createBusinessSession({ user, toolContext }), toolContext, user, busy: false, lastUsedAt: Date.now() };
-    sessions.set(threadKey, entry);
+  const ref = resolveModelRef();
+  const selectedId = modelId === undefined ? ref?.modelId : modelId;
+  if (modelId !== undefined && !configuredModelSpecs().some(spec => spec.id === selectedId)) {
+    throw httpError(400, '所选模型不可用，请重新选择。');
   }
-  entry.busy = true;
+  startingRuns.set(threadKey, user.id);
+  try {
+    const runtime = await getModelRuntime();
+    const model = ref && selectedId ? runtime.getModel(ref.providerId, selectedId) : undefined;
+    if (!model) throw httpError(503, '模型不可用，请重新选择或联系管理员。');
+    if (modelId !== undefined && !model.input.includes('image') && files.some(file => classifyAttachment(file) === 'image')) {
+      throw httpError(400, '所选模型不支持图片，请切换到支持图片的模型。');
+    }
+    if (!entry) {
+      if (sessions.size >= MAX_THREADS) throw httpError(503, '服务繁忙，请稍后重试');
+      const toolContext = { threadId: String(threadId || 'default').slice(0, 64), cookie: sessionCookie, attachmentIds: [] };
+      const session = await createBusinessSession({ user, toolContext, model });
+      entry = { session, toolContext, user, busy: false, lastUsedAt: Date.now() };
+      sessions.set(threadKey, entry);
+    } else if (entry.session.model?.id !== model.id) {
+      await entry.session.setModel(model);
+    }
+    entry.busy = true;
+  } finally {
+    startingRuns.delete(threadKey);
+  }
   entry.lastUsedAt = Date.now();
   // Refresh the bound login for each request; never pass it to model-visible arguments.
   entry.toolContext.user = user;
@@ -357,7 +394,13 @@ export async function startRun({ user, prompt, threadId, attachments, sessionCoo
     if (images.length) run.push({ type: 'status', status: 'attachments', images: images.length, files: files.length });
     return entry.session.prompt(finalPrompt, images.length ? { images } : undefined);
   })
-    .then(() => finishRun(run, 'completed'))
+    .then(() => {
+      // pi can resolve prompt() after returning a model error as an assistant message.
+      // Wait for it to settle so a successful retry can replace the failed attempt.
+      if (run.assistantStopReason === 'error') return finishRun(run, 'failed', run.modelError);
+      if (run.assistantStopReason === 'aborted') return finishRun(run, 'aborted', '已停止分析');
+      finishRun(run, 'completed');
+    })
     .catch((error) => {
       const aborted = error instanceof Error && (error.name === 'AbortError' || /abort/i.test(error.message));
       finishRun(run, aborted ? 'aborted' : 'failed', aborted ? '已停止分析' : (error instanceof Error ? error.message : String(error)));

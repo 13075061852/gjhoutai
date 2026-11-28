@@ -23,7 +23,7 @@ export const workspaceSidebarMarkup = `
   </div>
   <nav class="sidebar-scroll" aria-label="工作区模块">
     ${groups.map((group) => `<div class="sidebar-section sidebar-section-flat">
-      ${group.pages.map(([page, label, icon]) => `<button class="nav-item" type="button" ${page === 'ai-config' ? 'id="aiConfigNav"' : ''} data-page="${page}" data-label="${label}" aria-label="${label}" title="${label}">
+      ${group.pages.map(([page, label, icon]) => `<button class="nav-item" type="button" ${page === 'ai-config' ? 'id="aiConfigNav"' : ''} data-page="${page}" data-label="${label}" aria-label="${label}">
         <span class="nav-main"><span class="nav-icon"><i class="ti ti-${icon}" aria-hidden="true"></i></span><span class="nav-text">${label}</span></span>
       </button>`).join('')}
     </div>`).join('')}

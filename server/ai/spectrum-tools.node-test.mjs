@@ -35,6 +35,16 @@ test('selects DSC/TGA/FTIR each once before truncation, not TGA plus two FTIRs',
   assert.ok(result.spectrumGallery.entries.every(item => item.typeVerified === false));
 });
 
+test('metadata-only listing keeps record IDs and tags without generating a gallery', () => {
+  const tagged = { ...library[0], tags: ['PBT'] };
+  const result = buildSpectrumListing([tagged], { keyword: '4830BKF' }, { includeImages: false });
+  assert.equal(result.matchedTotal, 1);
+  assert.equal(result.records[0].id, tagged.id);
+  assert.deepEqual(result.records[0].tags, ['PBT']);
+  assert.equal(result.records[0].imageUrl, undefined);
+  assert.equal(result.spectrumGallery, undefined);
+});
+
 test('finds an older rare DSC beyond 200 repeated FTIR matches and normalizes model spaces/dashes', () => {
   const many = [...Array.from({ length: 230 }, (_, n) => ({ ...library[2], id: `ftir-${n}` })), library[0], library[3]];
   const result = buildSpectrumListing(many, { keyword: '长春4830-bkf', limit: 3 });

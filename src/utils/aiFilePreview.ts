@@ -37,6 +37,10 @@ function safeHtmlFrame(content: string): string {
       if (attribute.name === 'src' && !/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(attribute.value)) node.removeAttribute('src');
     }
   });
+  doc.querySelectorAll<HTMLElement>('th,td').forEach(cell => {
+    cell.style.setProperty('text-align', 'center', 'important');
+    cell.style.setProperty('vertical-align', 'middle', 'important');
+  });
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.7 sans-serif;padding:20px;color:#283747;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d8dfe7;padding:8px}pre{white-space:pre-wrap}</style></head><body>${doc.body.innerHTML}</body></html>`;
 }
 export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) => string): () => void {

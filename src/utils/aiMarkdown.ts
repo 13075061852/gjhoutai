@@ -4,9 +4,9 @@ import { isAiFileHref, renderAiFileCard } from './aiFiles';
 export type AiMarkdownOptions = {
   /** 把平台相对地址（/gjhoutai/api/...）解析成当前环境可访问的地址。 */
   resolveUrl?: (url: string) => string;
-  /** Prepared changes already have an authoritative confirmation table below the answer. */
   /** Canonical server-selected gallery owns these platform image slots. */
   managedSpectrumPrefixes?: readonly string[];
+  hideSpectrumImages?: boolean;
   managedFileUrls?: readonly string[];
 };
 
@@ -54,7 +54,7 @@ const NUMERIC_CELL = new RegExp(
   'i',
 );
 const isNumericCell = (value: string) => NUMERIC_CELL.test(value.trim());
-/** 超过这个长度的单元格（备注、说明）保留左对齐，其余短值统一居中。 */
+/** 含长值的列保持可换行。 */
 const LONG_CELL_LENGTH = 18;
 md.renderer.rules.fence = (tokens, index) => {
   const token = tokens[index];
@@ -113,13 +113,14 @@ md.core.ruler.after('inline', 'ai_image_captions', (state) => {
 });
 md.core.ruler.after('ai_image_captions', 'ai_managed_spectrum_images', (state) => {
   const env = state.env as AiMarkdownOptions | undefined;
-  if (!env?.managedSpectrumPrefixes?.length) return;
+  if (!env?.hideSpectrumImages && !env?.managedSpectrumPrefixes?.length) return;
   const base = typeof window !== 'undefined' && /^https?:/.test(window.location.href) ? window.location.href : 'https://relative.invalid/';
   const url = (value: string) => { try { return new URL(env.resolveUrl?.(value) || value, base); } catch { return null; } };
-  const prefixes = env.managedSpectrumPrefixes.map(url).filter((value): value is URL => Boolean(value));
+  const prefixes = (env.managedSpectrumPrefixes || []).map(url).filter((value): value is URL => Boolean(value));
   const managed = (value: string) => {
     const source = url(value);
-    return source && prefixes.some(prefix => source.origin === prefix.origin && source.pathname.startsWith(prefix.pathname));
+    return source && ((env.hideSpectrumImages && /\/api\/blob\/spectrum\//.test(source.pathname))
+      || prefixes.some(prefix => source.origin === prefix.origin && source.pathname.startsWith(prefix.pathname)));
   };
   const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim();
   for (let index = state.tokens.length - 1; index >= 0; index--) {
@@ -154,7 +155,7 @@ md.core.ruler.after('inline', 'ai_task_list', (state) => {
   });
 });
 
-// 按整列判定而不是逐个单元格：同一列的“—”、空值或单位文本也跟着居中，列内不错位。
+// 按整列处理数字格式，让占位符和单位跟随数值列。
 md.core.ruler.after('ai_task_list', 'ai_table_numeric', (state) => {
   let inTable = false;
   let rows: Array<Array<{ token: any; value: string }>> = [];
@@ -165,6 +166,8 @@ md.core.ruler.after('ai_task_list', 'ai_table_numeric', (state) => {
     if (token.type === 'tr_open') { current = []; return; }
     if (token.type === 'tr_close') { if (current.length) rows.push(current); current = []; return; }
     if (token.type === 'th_open' || token.type === 'td_open') {
+      const alignment = token.attrIndex('style');
+      if (alignment >= 0) token.attrs?.splice(alignment, 1);
       const inline = state.tokens[index + 1];
       current.push({ token, value: inline?.type === 'inline' ? inline.content : '' });
       return;
@@ -176,14 +179,10 @@ md.core.ruler.after('ai_task_list', 'ai_table_numeric', (state) => {
       const body = columnCells.slice(1);
       const meaningful = body.filter((cell) => cell.value.trim()).length;
       const numeric = body.filter((cell) => isNumericCell(cell.value)).length;
-      // 对齐方式按整列决定：同一列里长短不一的文本不会一半居中、一半左对齐。
       const longColumn = body.some((cell) => cell.value.trim().length > LONG_CELL_LENGTH);
       const numericColumn = Boolean(numeric) && numeric * 2 >= meaningful;
-      if (!numericColumn && !longColumn) continue;
-      const className = longColumn ? 'ai-cell-long' : 'ai-number';
-      columnCells.forEach((cell) => {
-        if (cell.token.type === 'td_open' || cell.token.type === 'th_open') cell.token.attrJoin('class', className);
-      });
+      if (!numericColumn || longColumn) continue;
+      columnCells.forEach(({ token }) => token.attrJoin('class', 'ai-number'));
     }
     inTable = false;
   });

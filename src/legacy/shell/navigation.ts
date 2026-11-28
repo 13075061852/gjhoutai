@@ -57,6 +57,8 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
 
   const isSidebarCollapsed = () => refs.shell?.classList.contains('sidebar-collapsed') && !isMobileSidebarOpen();
 
+  const isSidebarIconRail = () => isSidebarCollapsed() || (window.innerWidth > 720 && window.innerWidth <= 980);
+
   const getNavPageButtons = () => [...document.querySelectorAll('[data-page]')];
 
   const getNavGroupKey = (group) => [...group.querySelectorAll('[data-page]')]
@@ -136,18 +138,22 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       if (navItem.dataset.labelFlyoutBound === '1') return;
       navItem.dataset.labelFlyoutBound = '1';
       const openLabelFlyout = () => {
-        if (!isSidebarCollapsed()) return;
+        if (!isSidebarIconRail()) return;
         const label = navItem.dataset.label || (navItem.querySelector('.nav-text')?.textContent || '').trim();
         if (!label) return;
         removeCollapsedNavFlyout();
         const rect = navItem.getBoundingClientRect();
         const flyout = document.createElement('div');
         flyout.className = 'sidebar-flyout sidebar-flyout--label';
-        flyout.innerHTML = `<div class="sidebar-flyout-card"><span class="sidebar-flyout-label">${label}</span></div>`;
+        const card = document.createElement('div');
+        card.className = 'sidebar-flyout-card';
+        const text = document.createElement('span');
+        text.className = 'sidebar-flyout-label';
+        text.textContent = label;
+        card.appendChild(text);
+        flyout.appendChild(card);
         flyout.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
         flyout.style.left = `${Math.round(rect.right + 10)}px`;
-        flyout.addEventListener('mouseenter', clearCollapsedNavFlyoutTimer);
-        flyout.addEventListener('mouseleave', scheduleCollapsedNavFlyoutClose);
         document.body.appendChild(flyout);
         collapsedNavFlyout = flyout;
       };

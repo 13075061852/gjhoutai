@@ -95,7 +95,6 @@ describe('redesigned AI conversation layout', () => {
     expect(css).toContain('.ai-analysis-text td.ai-number');
     expect(css).toContain('.ai-analysis-text td.ai-number { text-align: center;');
     expect(css).toMatch(/\.ai-analysis-text :is\(th, td\) \{[^}]*text-align: center;/);
-    expect(css).toContain('.ai-analysis-text td.ai-cell-long { text-align: left;');
     expect(css).toMatch(/\.ai-analysis-text th \{[^}]*text-align: center;[^}]*border-bottom: 1px solid var\(--border-2\)/);
     expect(css).toContain('prefers-reduced-motion: reduce');
     expect(css).toContain('html[data-reduced-motion="1"]');

@@ -1,6 +1,7 @@
 import { getLegacyApp, getPublicApp } from '../core/app-context';
 import '../../styles/pages/spectrum-analysis.css';
 import '../../styles/pages/spectrum-mobile.css';
+import { bindDialogBehavior } from '../../utils/dialog';
 import { cloudStorage } from '../../services/cloud-storage';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import { mountSpectrumMobileLayout } from '../../utils/spectrumMobileLayout';
@@ -57,7 +58,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   let categoryDragActive = false;
   let cleanupMobileLayout: (() => void) | undefined;
   const DETAIL_COMPACT_MQ = window.matchMedia('(max-width: 1200px)');
-  const SPECTRUM_MOBILE_MQ = window.matchMedia('(max-width: 980px)');
+  const SPECTRUM_MOBILE_MQ = window.matchMedia('(max-width: 720px)');
 
   const ensureSpectrumModeButtons = () => {
     const switcher = document.querySelector('.spectrum-mode-switch');
@@ -826,16 +827,17 @@ import { createTaskQueue } from '../../utils/taskQueue';
     else deleteSpectrumItem(id);
   };
 
-  const openUploadConflictDialog = (fileName) => new Promise((resolve) => {
+  const openConflictChoiceDialog = ({ titleId, title, message }) => new Promise((resolve) => {
+    refs.uploadConflictCleanup?.();
     refs.uploadConflictDialog?.remove();
     const dialog = document.createElement('div');
     dialog.className = 'spectrum-delete-dialog dialog-overlay';
     dialog.innerHTML = `
-      <div class="spectrum-delete-card spectrum-upload-conflict-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="spectrumUploadConflictTitle">
+      <div class="spectrum-delete-card spectrum-upload-conflict-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
         <div class="spectrum-delete-icon spectrum-upload-conflict-icon"><i class="ti ti-file-alert" aria-hidden="true"></i></div>
         <div class="spectrum-delete-main">
-          <div class="spectrum-delete-title" id="spectrumUploadConflictTitle">发现同名图片</div>
-          <div class="spectrum-delete-text">“${utils.escapeHtml(fileName)}” 已存在。本次选择将应用到当前批次所有同名图片：跳过会保留原图片，覆盖会替换原图片。</div>
+          <div class="spectrum-delete-title" id="${titleId}">${title}</div>
+          <div class="spectrum-delete-text">${message}</div>
         </div>
         <div class="spectrum-delete-actions">
           <button class="analysis-toolbar-btn" type="button" data-spectrum-upload-skip>全部跳过</button>
@@ -844,56 +846,44 @@ import { createTaskQueue } from '../../utils/taskQueue';
       </div>
     `;
     const finish = (action) => {
+      refs.uploadConflictCleanup?.();
+      refs.uploadConflictCleanup = null;
       dialog.remove();
       refs.uploadConflictDialog = null;
       refs.uploadConflictResolver = null;
       resolve(action);
     };
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog || event.target.closest('[data-spectrum-upload-skip]')) finish('skip');
+      if (event.target.closest('[data-spectrum-upload-skip]')) finish('skip');
       if (event.target.closest('[data-spectrum-upload-overwrite]')) finish('overwrite');
     });
     refs.uploadConflictResolver = finish;
     document.body.appendChild(dialog);
     refs.uploadConflictDialog = dialog;
+    refs.uploadConflictCleanup = bindDialogBehavior({
+      overlay: dialog,
+      onClose: () => finish('skip'),
+      initialFocus: dialog.querySelector('[data-spectrum-upload-overwrite]'),
+    });
   });
 
-  const openImportConflictDialog = (count) => new Promise((resolve) => {
-    refs.uploadConflictDialog?.remove();
-    const dialog = document.createElement('div');
-    dialog.className = 'spectrum-delete-dialog dialog-overlay';
-    dialog.innerHTML = `
-      <div class="spectrum-delete-card spectrum-upload-conflict-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="spectrumImportConflictTitle">
-        <div class="spectrum-delete-icon spectrum-upload-conflict-icon"><i class="ti ti-file-alert" aria-hidden="true"></i></div>
-        <div class="spectrum-delete-main">
-          <div class="spectrum-delete-title" id="spectrumImportConflictTitle">发现 ${count} 项同名冲突</div>
-          <div class="spectrum-delete-text">导入包中有 ${count} 张图片与当前图谱库同名。跳过会保留原图片，覆盖会替换原图片并更新分类和标签。</div>
-        </div>
-        <div class="spectrum-delete-actions">
-          <button class="analysis-toolbar-btn" type="button" data-spectrum-upload-skip>全部跳过</button>
-          <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="button" data-spectrum-upload-overwrite>全部覆盖</button>
-        </div>
-      </div>
-    `;
-    const finish = (action) => {
-      dialog.remove();
-      refs.uploadConflictDialog = null;
-      refs.uploadConflictResolver = null;
-      resolve(action);
-    };
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog || event.target.closest('[data-spectrum-upload-skip]')) finish('skip');
-      if (event.target.closest('[data-spectrum-upload-overwrite]')) finish('overwrite');
-    });
-    refs.uploadConflictResolver = finish;
-    document.body.appendChild(dialog);
-    refs.uploadConflictDialog = dialog;
+  const openUploadConflictDialog = (fileName) => openConflictChoiceDialog({
+    titleId: 'spectrumUploadConflictTitle',
+    title: '发现同名图片',
+    message: `“${utils.escapeHtml(fileName)}” 已存在。本次选择将应用到当前批次所有同名图片：跳过会保留原图片，覆盖会替换原图片。`,
+  });
+
+  const openImportConflictDialog = (count) => openConflictChoiceDialog({
+    titleId: 'spectrumImportConflictTitle',
+    title: `发现 ${count} 项同名冲突`,
+    message: `导入包中有 ${count} 张图片与当前图谱库同名。跳过会保留原图片，覆盖会替换原图片并更新分类和标签。`,
   });
 
   const openUploadIssueDialog = (issues) => {
     const entries = Array.isArray(issues) ? issues.filter(Boolean) : [];
     if (!entries.length) return;
 
+    refs.uploadIssueCleanup?.();
     refs.uploadIssueDialog?.remove();
     const dialog = document.createElement('div');
     dialog.className = 'spectrum-delete-dialog dialog-overlay';
@@ -919,15 +909,22 @@ import { createTaskQueue } from '../../utils/taskQueue';
     `;
 
     const close = () => {
+      refs.uploadIssueCleanup?.();
+      refs.uploadIssueCleanup = null;
       dialog.remove();
       refs.uploadIssueDialog = null;
     };
 
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog || event.target.closest('[data-spectrum-upload-issue-close]')) close();
+      if (event.target.closest('[data-spectrum-upload-issue-close]')) close();
     });
     refs.uploadIssueDialog = dialog;
     document.body.appendChild(dialog);
+    refs.uploadIssueCleanup = bindDialogBehavior({
+      overlay: dialog,
+      onClose: close,
+      initialFocus: dialog.querySelector('[data-spectrum-upload-issue-close]'),
+    });
   };
 
   const openImportProgressDialog = ({ total, categoryCount, hasTags }) => {
@@ -1230,15 +1227,15 @@ import { createTaskQueue } from '../../utils/taskQueue';
         </form>
       </div>
     ` : `
-      <div class="spectrum-compact-detail-card" role="dialog" aria-modal="true" aria-labelledby="spectrumCompactDetailTitle">
-        <button class="spectrum-detail-modal-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
-          <i class="ti ti-x" aria-hidden="true"></i>
-        </button>
+      <div class="spectrum-compact-detail-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="spectrumCompactDetailTitle">
         <div class="spectrum-detail-modal-head">
           <div>
             <div class="spectrum-detail-modal-title" id="spectrumCompactDetailTitle">图谱详情</div>
             <div class="spectrum-detail-modal-subtitle">等待选择图谱</div>
           </div>
+          <button class="spectrum-detail-modal-close dialog-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
+            <i class="ti ti-x" aria-hidden="true"></i>
+          </button>
         </div>
         <div class="spectrum-empty-state spectrum-empty-state-compact">
           <div class="spectrum-empty-icon"><i class="ti ti-file-search" aria-hidden="true"></i></div>
@@ -1252,10 +1249,18 @@ import { createTaskQueue } from '../../utils/taskQueue';
     state.detailModalOpen = true;
     refs.detailModal = modal;
     document.body.appendChild(modal);
+    refs.detailModalCleanup?.();
+    refs.detailModalCleanup = bindDialogBehavior({
+      overlay: modal,
+      onClose: closeDetailModal,
+      closeOnBackdrop: false,
+    });
     updateDetailCollapsed();
   };
 
   const closeDetailModal = () => {
+    refs.detailModalCleanup?.();
+    refs.detailModalCleanup = null;
     refs.detailModal?.remove();
     refs.detailModal = null;
     state.detailModalOpen = false;
@@ -1268,7 +1273,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const isSpectrumMobileLayout = () => {
-    return SPECTRUM_MOBILE_MQ.matches || window.innerWidth <= 980;
+    return SPECTRUM_MOBILE_MQ.matches || window.innerWidth <= 720;
   };
 
   const setGalleryCountText = (total, selected) => {
@@ -1276,9 +1281,9 @@ import { createTaskQueue } from '../../utils/taskQueue';
     state.galleryCountSelected = selected;
     if (!refs.galleryCount) return;
     const compact = isSpectrumMobileLayout();
-    refs.galleryCount.hidden = compact && selected < 1;
+    refs.galleryCount.hidden = false;
     refs.galleryCount.textContent = compact
-      ? (selected > 0 ? `已选 ${selected} 张` : '')
+      ? (selected > 0 ? `已选 ${selected} 张` : `共 ${total} 张`)
       : `共 ${total} 张，已选 ${selected} 张`;
   };
 

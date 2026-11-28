@@ -17,16 +17,12 @@ export function mountSpectrumMobileLayout(root: HTMLElement): () => void {
   const categoryAnchor = document.createComment('category desktop position');
   const selectedAnchor = document.createComment('selection desktop position');
   const selectedActionsAnchor = document.createComment('selection actions desktop position');
-  const galleryControlsAnchor = document.createComment('gallery controls desktop position');
   categoryList.before(categoryAnchor);
   selectedBlock.before(selectedAnchor);
   selectedActions?.before(selectedActionsAnchor);
-  galleryControls?.before(galleryControlsAnchor);
   const restoreControls = () => {
     const actionsParent = selectedActionsAnchor.parentNode;
     if (selectedActions && actionsParent) actionsParent.insertBefore(selectedActions, selectedActionsAnchor.nextSibling);
-    const controlsParent = galleryControlsAnchor.parentNode;
-    if (galleryControls && controlsParent) controlsParent.insertBefore(galleryControls, galleryControlsAnchor.nextSibling);
   };
   const row = document.createElement('div');
   row.className = 'spectrum-mobile-categories';
@@ -45,7 +41,6 @@ export function mountSpectrumMobileLayout(root: HTMLElement): () => void {
       if (selectedActions && galleryControls && detailToggle) {
         galleryControls.insertBefore(selectedActions, detailToggle);
       }
-      if (galleryControls) tagRow.after(galleryControls);
     } else {
       categoryHome.insertBefore(categoryList, categoryAnchor.nextSibling);
       selectedHome.insertBefore(selectedBlock, selectedAnchor.nextSibling);
@@ -64,7 +59,6 @@ export function mountSpectrumMobileLayout(root: HTMLElement): () => void {
     categoryAnchor.remove();
     selectedAnchor.remove();
     selectedActionsAnchor.remove();
-    galleryControlsAnchor.remove();
     row.remove();
     root.classList.remove('spectrum-mobile-layout');
   };

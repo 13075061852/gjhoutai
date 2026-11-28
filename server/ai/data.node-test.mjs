@@ -76,6 +76,7 @@ test('registers the spectrum tool so the kernel can expose it to the model', () 
   assert.ok(tool.parameters.properties.type);
   assert.ok(tool.parameters.properties.category);
   assert.ok(tool.parameters.properties.tag);
+  assert.ok(tool.parameters.properties.includeImages);
 });
 
 test('exposes only real page data tools, controlled actions and file generation', () => {

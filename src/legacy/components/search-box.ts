@@ -1,19 +1,9 @@
-﻿import { ensureLegacyApp, ensurePublicApp, getPublicApp } from '../core/app-context';
+﻿import { ensureLegacyApp, ensurePublicApp } from '../core/app-context';
+import { escapeHtml } from '../../utils/html';
 
 (function () {
   const App = ensureLegacyApp();
   const PublicApp = ensurePublicApp();
-
-  const escapeHtml = (value) => {
-    if (getPublicApp()?.utils?.escapeHtml) return getPublicApp().utils.escapeHtml(value);
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#039;',
-    }[char]));
-  };
 
   const renderAttributes = (attributes = {} as any) => Object.entries(attributes)
     .filter(([, value]) => value !== false && value !== null && value !== undefined)

@@ -4,6 +4,7 @@ import '../../styles/pages/property-mobile.css';
 import '../../styles/pages/property-toolbar.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { getCompactPagination } from '../../utils/compactPagination';
+import { bindDialogBehavior } from '../../utils/dialog';
 import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import {
@@ -1527,8 +1528,8 @@ import {
 
   const buildReportDialogHtml = () => {
     return `
-      <div class="analysis-report-dialog dialog-overlay" role="dialog" aria-modal="true" aria-label="导出检验报告">
-        <div class="analysis-report-card dialog-card">
+      <div class="analysis-report-dialog dialog-overlay">
+        <div class="analysis-report-card dialog-card" role="dialog" aria-modal="true" aria-label="导出检验报告">
           <div class="analysis-report-head">
             <div>
               <div class="analysis-report-title">导出检验报告</div>
@@ -1582,17 +1583,15 @@ import {
     `;
   };
 
+  let cleanupReportDialogBehavior: (() => void) | null = null;
   const closeReportDialog = () => {
     updateReportDraftFromDialog();
+    cleanupReportDialogBehavior?.();
+    cleanupReportDialogBehavior = null;
     document.querySelector('.analysis-report-dialog')?.remove();
-    document.removeEventListener('keydown', handleReportDialogKeydown);
     window.removeEventListener('resize', renderReportPreview);
     state.reportDialogOpen = false;
   };
-
-  function handleReportDialogKeydown(event) {
-    if (event.key === 'Escape') closeReportDialog();
-  }
 
   const rerenderReportDialog = () => {
     const dialog = document.querySelector('.analysis-report-dialog');
@@ -1780,9 +1779,16 @@ import {
     loadReportSealPosition();
     document.body.insertAdjacentHTML('beforeend', buildReportDialogHtml());
     bindReportDialogEvents();
-    document.addEventListener('keydown', handleReportDialogKeydown);
+    const reportOverlay = document.querySelector<HTMLElement>('.analysis-report-dialog');
+    if (reportOverlay) {
+      cleanupReportDialogBehavior = bindDialogBehavior({
+        overlay: reportOverlay,
+        onClose: closeReportDialog,
+        closeOnBackdrop: false,
+        initialFocus: reportOverlay.querySelector<HTMLElement>('[data-report-close]'),
+      });
+    }
     renderReportPreview();
-    document.querySelector('[data-report-close]')?.focus({ preventScroll: true });
   };
 
   const createRangeDraft = (overrides = {} as any) => {
@@ -1966,8 +1972,8 @@ import {
     const missingModels = getMissingRangeModels(missingItems);
 
     return `
-    <div class="analysis-range-dialog dialog-overlay" role="dialog" aria-modal="true" aria-label="检测范围管理">
-      <div class="analysis-range-card dialog-card">
+    <div class="analysis-range-dialog dialog-overlay">
+      <div class="analysis-range-card dialog-card" role="dialog" aria-modal="true" aria-label="检测范围管理">
         <div class="analysis-report-head">
           <div>
             <div class="analysis-report-title">检测范围管理</div>
@@ -2044,14 +2050,12 @@ import {
     return { model, ranges };
   };
 
+  let cleanupRangeDialogBehavior: (() => void) | null = null;
   const closeRangeManagerDialog = () => {
+    cleanupRangeDialogBehavior?.();
+    cleanupRangeDialogBehavior = null;
     document.querySelector('.analysis-range-dialog')?.remove();
-    document.removeEventListener('keydown', handleRangeManagerKeydown);
   };
-
-  function handleRangeManagerKeydown(event) {
-    if (event.key === 'Escape') closeRangeManagerDialog();
-  }
 
   const refreshRangeManagerData = async (missingItems = []) => {
     const currentModel = state.rangeManagerSelectedModel;
@@ -2166,8 +2170,15 @@ import {
     state.rangeManagerSelectedModel = missingItems[0]?.model || models[0] || '';
     document.body.insertAdjacentHTML('beforeend', buildRangeManagerHtml(missingItems));
     bindRangeManagerEvents(missingItems);
-    document.addEventListener('keydown', handleRangeManagerKeydown);
-    document.querySelector('[data-range-search]')?.focus({ preventScroll: true });
+    const rangeOverlay = document.querySelector<HTMLElement>('.analysis-range-dialog');
+    if (rangeOverlay) {
+      cleanupRangeDialogBehavior = bindDialogBehavior({
+        overlay: rangeOverlay,
+        onClose: closeRangeManagerDialog,
+        closeOnBackdrop: false,
+        initialFocus: rangeOverlay.querySelector<HTMLElement>('[data-range-search]'),
+      });
+    }
   }
 
   const hasRowsForSheet = (data, sheetName) => normalizeRows(data?.sheets?.raw?.[sheetName]).length > 0;
@@ -2848,12 +2859,32 @@ import {
     }
   };
 
+  const COMPARE_DEFAULT_HIDDEN_COLUMNS = new Set([
+    't1[3.2mm]',
+    't2[3.2mm]',
+    't1[1.6mm]',
+    't2[1.6mm]',
+    't1[0.8mm]',
+    't2[0.8mm]',
+  ]);
+
+  const isCompareColumnDefaultVisible = (column) => {
+    const key = String(column ?? '')
+      .replace(/\s+/g, '')
+      .replace(/[（(]/g, '[')
+      .replace(/[）)]/g, ']')
+      .toLowerCase();
+    return !COMPARE_DEFAULT_HIDDEN_COLUMNS.has(key);
+  };
+
   const buildCompareDialogHtml = (rows) => {
     const columns = getCompareColumns(rows);
+    const defaultColumns = columns.filter(isCompareColumnDefaultVisible);
+    const initialColumns = defaultColumns.length ? defaultColumns : columns;
 
     return `
-      <div class="analysis-compare-dialog dialog-overlay" role="dialog" aria-modal="true" aria-label="物性数据对比">
-        <div class="analysis-compare-card dialog-card">
+      <div class="analysis-compare-dialog dialog-overlay">
+        <div class="analysis-compare-card dialog-card" role="dialog" aria-modal="true" aria-label="物性数据对比">
           <div class="analysis-compare-head">
             <div class="analysis-compare-title">广俊数据对比</div>
             <div class="analysis-compare-actions">
@@ -2885,7 +2916,7 @@ import {
                   <div class="analysis-compare-param-list">
                     ${columns.map((column) => `
                       <label class="analysis-compare-param-item">
-                        <input type="checkbox" value="${escapeHtml(column)}" data-analysis-compare-param checked />
+                        <input type="checkbox" value="${escapeHtml(column)}" data-analysis-compare-param${initialColumns.includes(column) ? ' checked' : ''} />
                         <span>${escapeHtml(formatHeader(column))}</span>
                       </label>
                     `).join('')}
@@ -2904,7 +2935,7 @@ import {
           <div class="analysis-compare-body">
             <section class="analysis-compare-section">
               <div class="analysis-compare-table-wrap" data-analysis-compare-table-host>
-                ${buildCompareTableHtml(rows, columns, 'vertical', COMPARE_VALUE_MODE_DEFAULT)}
+                ${buildCompareTableHtml(rows, initialColumns, 'vertical', COMPARE_VALUE_MODE_DEFAULT)}
               </div>
             </section>
           </div>
@@ -2913,14 +2944,12 @@ import {
     `;
   };
 
+  let cleanupCompareDialogBehavior: (() => void) | null = null;
   const closeCompareDialog = () => {
+    cleanupCompareDialogBehavior?.();
+    cleanupCompareDialogBehavior = null;
     document.querySelector('.analysis-compare-dialog')?.remove();
-    document.removeEventListener('keydown', handleCompareDialogKeydown);
   };
-
-  function handleCompareDialogKeydown(event) {
-    if (event.key === 'Escape') closeCompareDialog();
-  }
 
   const openCompareDialog = () => {
     const rows = getSelectedRowsForAllSheets();
@@ -3029,8 +3058,23 @@ import {
       if (!(target instanceof HTMLInputElement) || !target.matches('[data-analysis-compare-param]')) return;
       renderCompareTable();
     });
-    document.addEventListener('keydown', handleCompareDialogKeydown);
-    dialog?.querySelector('[data-analysis-compare-close]')?.focus({ preventScroll: true });
+    if (dialog instanceof HTMLElement) {
+      cleanupCompareDialogBehavior = bindDialogBehavior({
+        overlay: dialog,
+        onClose: closeCompareDialog,
+        closeOnBackdrop: false,
+        initialFocus: dialog.querySelector<HTMLElement>('[data-analysis-compare-close]'),
+        beforeEscape: () => {
+          const panel = dialog.querySelector<HTMLElement>('[data-analysis-compare-param-panel]');
+          if (!panel || panel.hidden) return false;
+          panel.hidden = true;
+          const toggle = dialog.querySelector<HTMLElement>('[data-analysis-compare-settings]');
+          toggle?.setAttribute('aria-expanded', 'false');
+          toggle?.focus({ preventScroll: true });
+          return true;
+        },
+      });
+    }
   };
 
   const buildTable = (rows, columns) => {

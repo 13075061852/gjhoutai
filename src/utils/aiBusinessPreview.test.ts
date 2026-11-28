@@ -97,8 +97,7 @@ describe('AI business confirmation tables', () => {
     const table = root.querySelector('table')!;
     expect(table.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(table.textContent).toContain('灰份2526');
-    expect(root.textContent).toContain('批号B1');
-    expect(root.textContent).toContain('型号PBT');
+    expect(root.querySelector('th[scope="row"]')?.textContent).toContain('PBT\nB1');
   });
   it('文本、动态表头、嵌套值均转义，不把业务内容解释为HTML', () => {
     const root = render('office_records', 'create', null, { project: '<img src=x onerror=alert(1)>', target: { '<script>': '<svg onload=alert(1)>' }, tableColumns: ['<img src=x>'], tableRows: [['<script>alert(1)</script>']] });

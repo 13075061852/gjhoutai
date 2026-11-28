@@ -29,6 +29,10 @@ export async function encodeDocument({ format, content, template }, context = {}
   if (['txt','md','csv','json','html','svg'].includes(format)) {
     if (format === 'json') json(content);
     if (format === 'svg' && !/<svg[\s>]/i.test(content)) invalid('SVG 内容缺少 svg 根元素');
+    if (format === 'html' && /<table[\s>]/i.test(content)) {
+      const alignment = '<style>th,td{text-align:center!important;vertical-align:middle!important}</style>';
+      content = content.replace(/<\/head\s*>|$/i, match => alignment + match);
+    }
     return { data: Buffer.from(format === 'csv' ? '\uFEFF' + safeCsv(content) : content, 'utf8'), type };
   }
   if (format === 'docx') {
@@ -53,7 +57,7 @@ export async function encodeDocument({ format, content, template }, context = {}
       const page = book.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
       for (const row of sheet.rows) {
         if (!Array.isArray(row) || row.length > 100 || (total += row.length) > 100000 || row.some(cell => cell !== null && !['string','number','boolean'].includes(typeof cell))) invalid('单元格只支持文字、数字、布尔值或 null，总数不能超过 100000');
-        page.addRow(row.map(cell => cell ?? ''));
+        page.addRow(row.map(cell => cell ?? '')).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       }
       page.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
       page.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF365B83' } };

@@ -415,14 +415,66 @@ const renderOfficeTableSummary = (record) => {
     `;
   };
 
+const getOfficeSectionCount = (type) => (
+    type === 'ash'
+      ? ashRecords.length
+      : officeRecords.filter((record) => record.type === type).length
+  );
+
+const renderOfficeSectionTabs = () => `
+  <div class="biz-office-tabs" role="tablist" aria-label="办事记录板块" data-office-active-type="${esc(officeRecordActiveType)}">
+    ${Object.entries(officeRecordSections).map(([type, label]) => `
+      <button class="${type === officeRecordActiveType ? 'is-active' : ''}" type="button" role="tab" aria-selected="${type === officeRecordActiveType ? 'true' : 'false'}" data-office-type="${esc(type)}">
+        <span>${esc(label)}</span>
+        <em class="biz-office-tab-count">${getOfficeSectionCount(type)}</em>
+      </button>
+    `).join('')}
+  </div>
+`;
+
+const getOfficeCardPreviewItems = (record) => {
+    const columns = record.tableColumns || [];
+    const firstRow = getOfficeTableFilledRows(record)[0];
+    if (!firstRow) return [];
+    const items: Array<{ label: string; value: string }> = [];
+    for (let i = 1; i < columns.length && items.length < 3; i += 1) {
+      const value = String(firstRow[i] || '').trim();
+      if (!value) continue;
+      items.push({ label: String(columns[i] || '').trim(), value });
+    }
+    return items;
+  };
+
 const renderOfficeRecordCard = (record) => {
+    const filledRows = getOfficeTableFilledRows(record);
+    const rowCount = filledRows.length;
+    const approvedCount = record.type === 'sampling'
+      ? (record.customerApprovedRows || []).filter((idx) => idx >= 0 && idx < (record.tableRows || []).length).length
+      : 0;
+    const previewItems = getOfficeCardPreviewItems(record);
+    const statusBadge = record.type === 'sampling'
+      ? (approvedCount > 0 && approvedCount >= rowCount && rowCount > 0
+        ? `<span class="biz-office-status-badge is-approved"><i class="ti ti-circle-check" aria-hidden="true"></i>已认可 ${approvedCount}/${rowCount}</span>`
+        : approvedCount > 0
+          ? `<span class="biz-office-status-badge is-partial"><i class="ti ti-circle-check" aria-hidden="true"></i>已认可 ${approvedCount}/${rowCount}</span>`
+          : `<span class="biz-office-status-badge">待确认</span>`)
+      : '';
     return `
       <article class="biz-office-record-card" data-office-view="${esc(record.id)}">
         <div class="biz-office-record-top">
           <button type="button" class="biz-office-card-open" data-office-view="${esc(record.id)}" aria-haspopup="dialog">
-            <strong>${esc(record.project || '未填写客户/项目')}</strong>
-            <span class="biz-office-card-summary">${esc(getOfficeRecordLabel(record.type))} · ${(record.tableRows || []).filter((row) => row.some((cell) => String(cell || '').trim())).length} 条明细</span>
-            <span class="biz-office-card-hint">查看详细数据</span>
+            <div class="biz-office-card-title-row">
+              <strong>${esc(record.project || '未填写客户/项目')}</strong>
+              ${statusBadge}
+            </div>
+            ${record.target ? `<span class="biz-office-card-summary">${esc(record.target)}</span>` : ''}
+            ${previewItems.length ? `
+              <div class="biz-office-card-preview">
+                ${previewItems.map((item) => `
+                  <span class="biz-office-preview-kv">${item.label ? `<em>${esc(item.label)}</em>` : ''}<b>${esc(item.value)}</b></span>
+                `).join('')}
+              </div>
+            ` : (!record.target ? `<span class="biz-office-card-summary">${esc(getOfficeRecordLabel(record.type))} · ${rowCount} 条明细</span>` : '')}
           </button>
           <div class="biz-office-record-actions">
             <button type="button" data-office-edit="${esc(record.id)}" aria-label="编辑${esc(record.id)}">
@@ -432,6 +484,14 @@ const renderOfficeRecordCard = (record) => {
               <i class="ti ti-x" aria-hidden="true"></i>
             </button>
           </div>
+        </div>
+        <div class="biz-office-card-foot" data-office-view="${esc(record.id)}">
+          <span class="biz-office-card-meta">
+            <span>${esc(record.date || '--')}</span>
+            <span>·</span>
+            <span>${rowCount} 条明细</span>
+          </span>
+          <span class="biz-office-card-hint">查看详细数据<i class="ti ti-chevron-right" aria-hidden="true"></i></span>
         </div>
       </article>
     `;
@@ -445,18 +505,21 @@ const renderOfficeDetails = () => {
     if (!ashRecord && !officeRecord) return '';
     const title = ashRecord ? ashRecord.name || '未填写名称' : officeRecord?.project || '未填写客户/项目';
     const label = ashRecord ? '灰份记录' : getOfficeRecordLabel(officeRecord?.type);
+    const metaParts = ashRecord
+      ? [ashRecord.date || '--', ashRecord.batch].filter(Boolean)
+      : [officeRecord?.date || '', officeRecord?.target || ''].filter(Boolean);
     return `
       <div class="dialog-overlay biz-office-details-overlay" data-office-details-overlay>
         <section class="dialog-card biz-office-details-dialog${isAsh ? ' is-ash-details' : ''}" role="dialog" aria-modal="true" aria-labelledby="officeDetailsTitle">
           <header class="biz-office-details-head">
-            <div><span>${esc(label)}</span><h2 id="officeDetailsTitle">${esc(title)}</h2></div>
+            <div><span class="biz-office-details-type">${esc(label)}</span><h2 id="officeDetailsTitle">${esc(title)}</h2></div>
             <div class="biz-office-details-actions">
               <button type="button" data-office-details-orientation aria-pressed="false" aria-label="横向查看详细数据">横向查看</button>
               <button type="button" data-office-details-close aria-label="关闭详细数据">关闭</button>
             </div>
           </header>
           <div class="biz-office-details-body">
-            ${ashRecord ? `<p class="biz-office-details-meta">${esc(ashRecord.date || '--')}${ashRecord.batch ? ` · ${esc(ashRecord.batch)}` : ''}</p>` : ''}
+            ${metaParts.length ? `<p class="biz-office-details-meta">${esc(metaParts.join(' · '))}</p>` : ''}
             ${ashRecord ? renderAshMeasurementTable(ashRecord) : renderOfficeTableSummary(officeRecord)}
           </div>
         </section>
@@ -469,8 +532,9 @@ const renderOfficeEditableTable = (record) => {
     return `
       <section class="biz-office-detail-table is-wide ${record.type === 'sampling' ? 'has-row-approval' : ''}">
         <div class="biz-office-detail-head">
-          <div>
+          <div class="biz-office-detail-title">
             <strong>明细表</strong>
+            <span class="biz-office-detail-tip">支持拖拽调整列与行顺序</span>
           </div>
           <div class="biz-office-detail-actions">
             <button type="button" data-office-add-column><i class="ti ti-column-insert-right" aria-hidden="true"></i><span>加列</span></button>
@@ -564,11 +628,7 @@ const renderOfficeRecords = () => {
         <section class="business-panel biz-office-table-panel">
           <div class="biz-formula-table-head biz-office-table-head">
             <div class="biz-formula-table-actions biz-office-table-actions">
-              <div class="biz-office-tabs" role="tablist" aria-label="办事记录板块" data-office-active-type="${esc(officeRecordActiveType)}">
-                ${Object.entries(officeRecordSections).map(([type, label]) => `
-                  <button class="${type === officeRecordActiveType ? 'is-active' : ''}" type="button" data-office-type="${esc(type)}">${esc(label)}</button>
-                `).join('')}
-              </div>
+              ${renderOfficeSectionTabs()}
               ${renderSearchBox({
                 className: 'biz-formula-table-search biz-office-search',
                 placeholder: '搜索客户、列名、单元格内容',
@@ -585,12 +645,13 @@ const renderOfficeRecords = () => {
             ${pagedRows.length ? pagedRows.map(renderOfficeRecordCard).join('') : `
               <div class="biz-office-empty-list">
                 <i class="ti ti-clipboard-list" aria-hidden="true"></i>
-                <strong>暂无办事记录</strong>
-                <span>点击右上角新建${esc(getOfficeRecordLabel())}</span>
+                <strong>${officeRecordSearchQuery ? '未找到匹配的记录' : `暂无${esc(getOfficeRecordLabel())}`}</strong>
+                <span>${officeRecordSearchQuery ? '尝试调整搜索关键词或切换板块' : `点击右上角新建${esc(getOfficeRecordLabel())}`}</span>
               </div>
             `}
           </div>
           <div class="biz-formula-pagination biz-office-pagination">
+            <div class="biz-office-result-count">${officeRecordSearchQuery ? `匹配 ${visibleRows.length} / ${typeRows.length} 条记录` : `共 ${visibleRows.length} 条记录`}</div>
             <div class="biz-formula-pagination-actions">
               <label class="biz-formula-page-size">
                 <span>每页</span>
@@ -616,7 +677,8 @@ const renderOfficeRecords = () => {
           <div class="biz-office-modal dialog-overlay" data-office-modal>
             <div class="biz-inventory-material-dialog biz-office-dialog dialog-card" style="--biz-office-dialog-content-width:${modalDialogContentWidth}px" role="dialog" aria-modal="true" aria-labelledby="officeRecordModalTitle">
               <div class="biz-inventory-dialog-head">
-                <div>
+                <div class="biz-office-modal-head-title">
+                  <span class="biz-office-modal-badge">${esc(getOfficeRecordLabel(modalRecord.type))}</span>
                   <h2 id="officeRecordModalTitle">${officeRecordEditingId ? `编辑${esc(getOfficeRecordLabel(modalRecord.type))}` : `新建${esc(getOfficeRecordLabel())}`}</h2>
                 </div>
                 <button class="biz-inventory-icon-btn dialog-close" type="button" aria-label="关闭办事记录弹窗" data-office-close>
@@ -624,14 +686,16 @@ const renderOfficeRecords = () => {
                 </button>
               </div>
               <div class="biz-office-editor">
-                <label class="is-wide">
-                  <span>客户/项目 <em class="biz-office-required">*</em></span>
-                  <input type="text" value="${esc(modalRecord.project)}" placeholder="客户名称或内部项目" data-office-field="project" aria-required="true">
-                </label>
-                <label class="is-wide">
-                  <span>目标/用途</span>
-                  <input type="text" value="${esc(modalRecord.target)}" placeholder="打样用途、配色目标或客户要求" data-office-field="target">
-                </label>
+                <div class="biz-office-form-grid">
+                  <label>
+                    <span>客户/项目 <em class="biz-office-required">*</em></span>
+                    <input type="text" value="${esc(modalRecord.project)}" placeholder="客户名称或内部项目" data-office-field="project" aria-required="true">
+                  </label>
+                  <label>
+                    <span>目标/用途</span>
+                    <input type="text" value="${esc(modalRecord.target)}" placeholder="打样用途、配色目标或客户要求" data-office-field="target">
+                  </label>
+                </div>
                 ${renderOfficeEditableTable(modalRecord)}
                 <div class="biz-inventory-modal-actions biz-office-modal-actions">
                   <button class="biz-inventory-ghost-btn" type="button" data-office-cancel>取消</button>
@@ -667,25 +731,54 @@ const renderAshMeasurementTable = (record) => renderOfficeTableSummary({
     customerApprovedRows: [],
   });
 
-const renderAshRecordCard = (record) => `
-    <article class="biz-office-record-card biz-ash-card" data-ash-view="${esc(record.id)}">
-      <div class="biz-office-record-top">
-        <button type="button" class="biz-office-card-open" data-ash-view="${esc(record.id)}" aria-haspopup="dialog">
-          <strong>${esc(record.name || '未填写名称')}</strong>
-          <span class="biz-office-card-summary">${esc(record.date || '--')}${record.batch ? ` · ${esc(record.batch)}` : ''} · ${getAshFilledRows(record).length} 条明细</span>
-          <span class="biz-office-card-hint">查看详细数据</span>
-        </button>
-        <div class="biz-office-record-actions">
-          <button type="button" data-ash-edit="${esc(record.id)}" aria-label="编辑${esc(record.id)}">
-            <i class="ti ti-pencil" aria-hidden="true"></i>
+const renderAshRecordCard = (record) => {
+    const filledRows = getAshFilledRows(record);
+    const contentReadings = filledRows
+      .map((row, idx) => ({ idx: idx + 1, value: String(row.content || '').trim() }))
+      .filter((entry) => entry.value);
+    const numericContents = contentReadings
+      .map((entry) => parseAshNumber(entry.value))
+      .filter((num) => Number.isFinite(num));
+    const avgContent = numericContents.length
+      ? `${formatAshNumber(numericContents.reduce((sum, n) => sum + n, 0) / numericContents.length, 2)}%`
+      : '';
+    return `
+      <article class="biz-office-record-card biz-ash-card" data-ash-view="${esc(record.id)}">
+        <div class="biz-office-record-top">
+          <button type="button" class="biz-office-card-open" data-ash-view="${esc(record.id)}" aria-haspopup="dialog">
+            <div class="biz-office-card-title-row">
+              <strong>${esc(record.name || '未填写名称')}</strong>
+              ${avgContent ? `<span class="biz-office-status-badge is-partial">均值 ${esc(avgContent)}</span>` : ''}
+            </div>
+            ${record.batch ? `<span class="biz-office-card-summary">批次 ${esc(record.batch)}</span>` : ''}
+            ${contentReadings.length ? `
+              <div class="biz-office-card-preview">
+                ${contentReadings.slice(0, 3).map((entry) => `
+                  <span class="biz-office-preview-kv"><em>#${entry.idx} 含量</em><b>${esc(entry.value)}</b></span>
+                `).join('')}
+              </div>
+            ` : (!record.batch ? `<span class="biz-office-card-summary">灰份检测 · ${filledRows.length} 条明细</span>` : '')}
           </button>
-          <button class="is-danger" type="button" data-ash-delete="${esc(record.id)}" aria-label="删除${esc(record.id)}">
-            <i class="ti ti-x" aria-hidden="true"></i>
-          </button>
+          <div class="biz-office-record-actions">
+            <button type="button" data-ash-edit="${esc(record.id)}" aria-label="编辑${esc(record.id)}">
+              <i class="ti ti-pencil" aria-hidden="true"></i>
+            </button>
+            <button class="is-danger" type="button" data-ash-delete="${esc(record.id)}" aria-label="删除${esc(record.id)}">
+              <i class="ti ti-x" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
-      </div>
-    </article>
-  `;
+        <div class="biz-office-card-foot" data-ash-view="${esc(record.id)}">
+          <span class="biz-office-card-meta">
+            <span>${esc(record.date || '--')}</span>
+            <span>·</span>
+            <span>${filledRows.length} 条明细</span>
+          </span>
+          <span class="biz-office-card-hint">查看详细数据<i class="ti ti-chevron-right" aria-hidden="true"></i></span>
+        </div>
+      </article>
+    `;
+  };
 
 const renderAshEditableRows = (record) => `
     <section class="biz-office-detail-table biz-ash-detail-table is-wide">
@@ -813,11 +906,7 @@ const renderAshRecords = () => {
         <section class="business-panel biz-office-table-panel">
           <div class="biz-formula-table-head biz-office-table-head">
             <div class="biz-formula-table-actions biz-office-table-actions">
-              <div class="biz-office-tabs" role="tablist" aria-label="办事记录板块" data-office-active-type="${esc(officeRecordActiveType)}">
-                ${Object.entries(officeRecordSections).map(([type, label]) => `
-                  <button class="${type === officeRecordActiveType ? 'is-active' : ''}" type="button" data-office-type="${esc(type)}">${esc(label)}</button>
-                `).join('')}
-              </div>
+              ${renderOfficeSectionTabs()}
               ${renderSearchBox({
                 className: 'biz-formula-table-search biz-office-search',
                 placeholder: '搜索日期、名称、批次、检测数值',
@@ -834,12 +923,13 @@ const renderAshRecords = () => {
             ${pagedRows.length ? pagedRows.map(renderAshRecordCard).join('') : `
               <div class="biz-office-empty-list">
                 <i class="ti ti-clipboard-list" aria-hidden="true"></i>
-                <strong>暂无灰份记录</strong>
-                <span>点击上方新建灰份记录</span>
+                <strong>${ashRecordSearchQuery ? '未找到匹配的灰份记录' : '暂无灰份记录'}</strong>
+                <span>${ashRecordSearchQuery ? '尝试调整搜索关键词' : '点击右上角新建灰份记录'}</span>
               </div>
             `}
           </div>
           <div class="biz-formula-pagination biz-office-pagination">
+            <div class="biz-office-result-count">${ashRecordSearchQuery ? `匹配 ${visibleRows.length} / ${ashRecords.length} 条记录` : `共 ${visibleRows.length} 条记录`}</div>
             <div class="biz-formula-pagination-actions">
               <label class="biz-formula-page-size">
                 <span>每页</span>
@@ -865,27 +955,29 @@ const renderAshRecords = () => {
           <div class="biz-office-modal dialog-overlay" data-ash-modal>
             <div class="biz-inventory-material-dialog biz-office-dialog dialog-card" role="dialog" aria-modal="true" aria-labelledby="ashRecordModalTitle">
               <div class="biz-inventory-dialog-head">
-                <div>
+                <div class="biz-office-modal-head-title">
+                  <span class="biz-office-modal-badge">灰份记录</span>
                   <h2 id="ashRecordModalTitle">${ashRecordEditingId ? '编辑灰份记录' : '新建灰份记录'}</h2>
-                  <span>${esc(ashRecordDraftNote)}</span>
                 </div>
                 <button class="biz-inventory-icon-btn dialog-close" type="button" aria-label="关闭灰份记录弹窗" data-ash-close>
                   <i class="ti ti-x" aria-hidden="true"></i>
                 </button>
               </div>
               <div class="biz-office-editor">
-                <label>
-                  <span>名称 *</span>
-                  <input type="text" value="${esc(modalRecord.name)}" placeholder="样品名称" data-ash-field="name">
-                </label>
-                <label>
-                  <span>日期</span>
-                  <input type="date" value="${esc(modalRecord.date)}" data-ash-field="date">
-                </label>
-                <label class="is-wide">
-                  <span>批次</span>
-                  <input type="text" value="${esc(modalRecord.batch)}" placeholder="批次或备注批号" data-ash-field="batch">
-                </label>
+                <div class="biz-office-form-grid is-ash-grid">
+                  <label>
+                    <span>名称 <em class="biz-office-required">*</em></span>
+                    <input type="text" value="${esc(modalRecord.name)}" placeholder="样品名称" data-ash-field="name">
+                  </label>
+                  <label>
+                    <span>日期</span>
+                    <input type="date" value="${esc(modalRecord.date)}" data-ash-field="date">
+                  </label>
+                  <label>
+                    <span>批次</span>
+                    <input type="text" value="${esc(modalRecord.batch)}" placeholder="批次或备注批号" data-ash-field="batch">
+                  </label>
+                </div>
                 ${renderAshEditableRows(modalRecord)}
                 <div class="biz-inventory-modal-actions biz-office-modal-actions">
                   <button class="biz-inventory-ghost-btn" type="button" data-ash-cancel>取消</button>

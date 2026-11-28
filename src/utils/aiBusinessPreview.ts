@@ -33,9 +33,9 @@ function valueHtml(value: unknown, depth = 0): string {
   return `<table class="ai-business-table is-fields"><tbody>${Object.entries(record(value)).map(([key, item]) => `<tr><th scope="row">${escape(fieldLabel(key))}</th><td>${valueHtml(item, depth + 1)}</td></tr>`).join('')}</tbody></table>`;
 }
 
-function table(title: string, columns: string[], rows: Cell[][], rowHeaders = false): string {
-  const caption = ['记录信息', '坩埚明细'].includes(title) ? '' : `<caption>${escape(title)}</caption>`;
-  return `<div class="ai-business-table-scroll" role="region" aria-label="${escape(title)}" tabindex="0"><table class="ai-business-table${rowHeaders ? ' is-fields' : ''}" aria-label="${escape(title)}">${caption}<thead><tr>${columns.map((name) => `<th scope="col">${escape(name)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((_, index) => {
+function table(title: string, columns: string[], rows: Cell[][], rowHeaders = false, compact = false): string {
+  const caption = compact || ['记录信息', '坩埚明细'].includes(title) ? '' : `<caption>${escape(title)}</caption>`;
+  return `<div class="ai-business-table-scroll${compact ? ' is-compact' : ''}" role="region" aria-label="${escape(title)}" tabindex="0"><table class="ai-business-table${rowHeaders ? ' is-fields' : ''}" aria-label="${escape(title)}">${caption}<thead><tr>${columns.map((name) => `<th scope="col">${escape(name)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((_, index) => {
     const cell = row[index] || { value: undefined };
     const tag = rowHeaders && index === 0 ? 'th' : 'td';
     return `<${tag}${tag === 'th' ? ' scope="row"' : ''}${cell.changed ? ' class="is-changed"' : ''}>${valueHtml(cell.value)}</${tag}>`;
@@ -90,11 +90,45 @@ function renderMatrix(dataset: string, before: RecordValue, after: RecordValue, 
   return table(`${title} · 前后对照`, ['阶段', ...next.columns], rows, true);
 }
 
+const identityFields: Record<string, string[]> = {
+  spectrum_records: ['title', 'code', 'date'],
+  property_rows: ['型号', '批号', '批次', '日期', '客户', '客户名称', '编号'],
+  report_ranges: ['model', 'item', 'metricKey'],
+  inspection_reports: ['title', 'file_name', 'fileName'],
+};
+
+export const isCompactBusinessPreview = (proposal: BusinessProposal): boolean =>
+  proposal.operation === 'update' && Object.hasOwn(identityFields, proposal.dataset);
+
+function renderUpdateTable(proposal: BusinessProposal): string {
+  const { dataset, changes } = proposal;
+  const rows = changes.flatMap((change, index) => {
+    const before = record(change.before);
+    const after = record(change.after);
+    const keys = visibleKeys(dataset, before, after);
+    const identity = [...new Set((identityFields[dataset] || []).map(key => before[key] ?? after[key])
+      .filter(value => (typeof value === 'string' && value.trim()) || typeof value === 'number').map(String))];
+    const changed = keys.filter(key => !same(before[key], after[key]));
+    const fallback = keys.filter(key => !changed.includes(key) && before[key] !== undefined)
+      .slice(0, 2).map(key => `${dataset === 'property_rows' ? key : fieldLabel(key)} ${String(before[key] ?? '')}`);
+    const [name = '记录', ...extra] = identity.length ? identity : fallback;
+    const reference = [`${index + 1}. ${name}`, extra.join(' · ')].filter(Boolean).join('\n');
+    if (!changed.length) return [cells([reference, '无可显示的字段差异'])];
+    return changed.map(key => [
+      { value: reference }, { value: dataset === 'property_rows' ? key : fieldLabel(key) },
+      { value: display(dataset, key, before[key]) }, { value: display(dataset, key, after[key]), changed: true },
+    ]);
+  });
+  return table('批量变更明细', ['记录', '字段', '变更前', '变更后'], rows, true, true);
+}
+
 /** Render only business data, never the raw proposal JSON / internal storage keys. */
 export function renderBusinessPreview(proposal: BusinessProposal): string {
   const updating = proposal.operation === 'update';
   const deleting = proposal.operation === 'delete';
   if (!proposal.changes.length) return '<p class="ai-business-empty">暂无可核对的记录明细，请重新准备。</p>';
+  const structured = proposal.dataset === 'ash_records' || proposal.dataset === 'office_records';
+  if (isCompactBusinessPreview(proposal)) return renderUpdateTable(proposal);
   return proposal.changes.map((change, index) => {
     const before = record(change.before);
     const after = record(change.after);
@@ -102,7 +136,6 @@ export function renderBusinessPreview(proposal: BusinessProposal): string {
     const keys = visibleKeys(proposal.dataset, before, after);
     const label = (key: string) => proposal.dataset === 'property_rows' ? key : fieldLabel(key);
     const shown = (key: string, data: RecordValue) => display(proposal.dataset, key, data[key]);
-    const structured = proposal.dataset === 'ash_records' || proposal.dataset === 'office_records';
     const summaryKeys = structured ? keys.filter((key) => ['date', 'name', 'batch', 'type', 'project'].includes(key)) : [];
     let html = summaryKeys.length ? table('记录信息', summaryKeys.map(label), [cells(summaryKeys.map((key) => shown(key, selected)))]) : '';
     if (updating) {
@@ -110,11 +143,6 @@ export function renderBusinessPreview(proposal: BusinessProposal): string {
       html += changed.length ? table('字段变更对照', ['字段', '变更前', '变更后'], changed.map((key) => [
         { value: label(key) }, { value: shown(key, before) }, { value: shown(key, after), changed: true },
       ]), true) : '';
-      if (!structured) {
-        // Keep enough unchanged context to identify the exact record, including property rows.
-        const unchanged = keys.filter((key) => !changed.includes(key));
-        if (unchanged.length) html += table('未修改的记录信息', ['字段', '内容'], unchanged.map((key) => cells([label(key), shown(key, selected)])), true);
-      }
     } else {
       const remaining = keys.filter((key) => !summaryKeys.includes(key));
       if (remaining.length) html += table(deleting ? '待删除记录' : '待新增记录', ['字段', '内容'], remaining.map((key) => cells([label(key), shown(key, selected)])), true);

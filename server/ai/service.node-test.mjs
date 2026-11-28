@@ -4,7 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +17,9 @@ const PORT = 18790 + Math.floor(Math.random() * 40);
 const BASE = `http://127.0.0.1:${PORT}/gjhoutai`;
 let dir = '';
 let server;
+let provider;
+let providerResponses = [];
+const modelRequests = [];
 
 const json = async (response) => ({ status: response.status, body: await response.json().catch(() => null) });
 
@@ -31,14 +36,37 @@ before(async () => {
   db.prepare('INSERT INTO sessions VALUES (?,?,?)').run('u2', createHash('sha256').update('other-token').digest('hex'), new Date(Date.now() + 3600_000).toISOString());
   db.close();
 
+  provider = createServer((request, response) => {
+    const body = [];
+    request.on('data', chunk => body.push(chunk));
+    request.on('end', () => {
+      const { model, messages } = JSON.parse(Buffer.concat(body).toString('utf8'));
+      modelRequests.push({ model, messages });
+      const status = providerResponses.shift() ?? 500;
+      if (status !== 200) {
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: { message: 'mock upstream error details' } }));
+        return;
+      }
+      const chunk = { id: 'mock', object: 'chat.completion.chunk', created: 1, model };
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { content: '回复正常' }, finish_reason: null }] })}\n\n`);
+      response.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+
   process.env.DATA_DIR = dir;
   process.env.AI_AGENT_DIR = path.join(dir, 'pi');
   process.env.AI_PORT = String(PORT);
   process.env.AI_HOST = '127.0.0.1';
   process.env.APP_BASE_PATH = '/gjhoutai';
   process.env.AI_PROVIDER_ID = 'deepseek';
-  process.env.AI_MODEL = 'deepseek:deepseek-chat';
-  process.env.AI_BASE_URL = 'https://api.deepseek.com/v1';
+  process.env.AI_MODEL = 'deepseek:deepseek-flash';
+  process.env.AI_EXTRA_MODELS = 'deepseek-v4-pro';
+  process.env.AI_BASE_URL = `http://127.0.0.1:${provider.address().port}/v1`;
   process.env.AI_API_KEY = 'test-key';
   process.env.CORS_ORIGINS = 'http://127.0.0.1:5001';
   ({ server } = await import('./service.mjs'));
@@ -54,6 +82,7 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => { server?.close(resolve); server?.closeAllConnections(); });
+  await new Promise((resolve) => { provider.close(resolve); provider.closeAllConnections(); });
   const { closeHistoryStore } = await import('./history.mjs');
   closeHistoryStore();
   const { closeDataConnection } = await import('./data.mjs');
@@ -232,4 +261,58 @@ test('运行请求会校验附件归属，未上传的附件 id 被拒绝', asyn
   }));
   assert.equal(response.status, 400);
   assert.match(String(response.body.error), /附件不存在|过期/);
+});
+
+test('模型调用失败通过事件流报告，重试成功仍返回完整回复', { timeout: 30_000 }, async () => {
+  const headers = { cookie: `gjh_session=${TOKEN}`, 'content-type': 'application/json' };
+  const runPrompt = async (prompt) => {
+    const started = await json(await fetch(`${BASE}/api/ai/runs`, {
+      method: 'POST', headers, body: JSON.stringify({ prompt, threadId: 'model-outcomes' }),
+    }));
+    assert.equal(started.status, 202);
+    const response = await fetch(`${BASE}/api/ai/runs/${started.body.run.id}/events`, { headers });
+    assert.equal(response.status, 200);
+    return (await response.text()).split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)));
+  };
+
+  providerResponses = [401];
+  const failed = await runPrompt('模拟调用失败');
+  assert.equal(failed.at(-1).type, 'done');
+  assert.equal(failed.at(-1).status, 'failed');
+  assert.match(failed.at(-1).error, /模型调用失败/);
+  assert.ok(!JSON.stringify(failed).includes('mock upstream error details'));
+
+  providerResponses = [402];
+  const insufficientBalance = await runPrompt('模拟模型服务余额不足');
+  assert.equal(insufficientBalance.at(-1).status, 'failed');
+  assert.match(insufficientBalance.at(-1).error, /账户余额不足/);
+
+  providerResponses = [429, 200];
+  const recovered = await runPrompt('模拟重试恢复');
+  assert.ok(recovered.some((event) => event.type === 'status' && event.status === 'retrying'));
+  assert.equal(recovered.filter((event) => event.type === 'text').map((event) => event.delta).join(''), '回复正常');
+  assert.equal(recovered.at(-1).type, 'done');
+  assert.equal(recovered.at(-1).status, 'completed');
+});
+
+test('同会话切换模型后使用新模型并保留上下文，未配置的模型不能调用', { timeout: 30_000 }, async () => {
+  const health = await json(await fetch(BASE + '/api/ai/health'));
+  assert.deepEqual(health.body.model.options.map(option => option.id), ['deepseek-flash', 'deepseek-v4-pro']);
+  const headers = { cookie: `gjh_session=${TOKEN}`, 'content-type': 'application/json' };
+  const start = (prompt, modelId) => fetch(BASE + '/api/ai/runs', {
+    method: 'POST', headers, body: JSON.stringify({ prompt, threadId: 'model-switch', modelId }),
+  });
+  const firstRequest = modelRequests.length;
+  assert.equal((await start('非法模型', 'other-model')).status, 400);
+  providerResponses = [200, 200, 200];
+  for (const [prompt, modelId] of [['记住上下文标记', undefined], ['使用第二个模型', 'deepseek-v4-pro'], ['切回默认模型', undefined]]) {
+    const started = await json(await start(prompt, modelId));
+    assert.equal(started.status, 202);
+    const events = await fetch(`${BASE}/api/ai/runs/${started.body.run.id}/events`, { headers }).then(response => response.text());
+    assert.match(events, /"type":"done","status":"completed"/);
+  }
+  assert.deepEqual(modelRequests.slice(firstRequest).map(request => request.model), ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-flash']);
+  assert.match(JSON.stringify(modelRequests[firstRequest + 1].messages), /记住上下文标记/);
 });

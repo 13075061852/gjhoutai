@@ -20,6 +20,8 @@ describe('workspace presentation contracts', () => {
     ]);
     root.querySelectorAll('[data-page]').forEach(button => {
       expect(button.getAttribute('aria-label')).toBeTruthy();
+      expect(button.getAttribute('data-label')).toBeTruthy();
+      expect(button.hasAttribute('title')).toBe(false);
       expect(button.getAttribute('type')).toBe('button');
     });
   });

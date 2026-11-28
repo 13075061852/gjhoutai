@@ -1,24 +1,19 @@
-﻿import { ensureLegacyApp, ensurePublicApp, getPublicApp } from '../core/app-context';
+﻿import { ensureLegacyApp, ensurePublicApp } from '../core/app-context';
+import { bindDialogBehavior } from '../../utils/dialog';
+import { escapeHtml } from '../../utils/html';
 
 (function () {
   'use strict';
 
   const App = ensureLegacyApp();
   const PublicApp = ensurePublicApp();
-  let activeDialog = null;
+  let activeDialog: {
+    overlay: HTMLDivElement;
+    cleanup: () => void;
+    resolve: (value: boolean) => void;
+  } | null = null;
 
-  const escapeHtml = (value) => {
-    if (getPublicApp()?.utils?.escapeHtml) return getPublicApp().utils.escapeHtml(value);
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#039;',
-    }[char]));
-  };
-
-  const normalizeDeleteMessage = (message) => {
+  const normalizeDeleteMessage = (message: unknown) => {
     const text = String(message ?? '').trim();
     if (!text) return '删除后无法恢复，请确认是否继续。';
     if (text.includes('\n')) return text;
@@ -42,46 +37,51 @@
     confirmText = '确认',
     cancelText = '取消',
     variant = 'danger',
-    icon = 'ti-alert-triangle',
-  } = {} as any) => new Promise((resolve) => {
+    icon = variant === 'danger' ? 'ti-alert-triangle' : 'ti-info-circle',
+  } = {} as any): Promise<boolean> => new Promise((resolve) => {
     closeActive(false);
 
+    const isDanger = variant === 'danger';
     const overlay = document.createElement('div');
     overlay.className = 'confirm-dialog-overlay dialog-overlay';
     overlay.innerHTML = `
       <div class="confirm-dialog-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="confirmDialogTitle" aria-describedby="confirmDialogMessage">
-        <div class="confirm-dialog-icon"><i class="ti ${escapeHtml(icon)}" aria-hidden="true"></i></div>
+        <div class="confirm-dialog-icon${isDanger ? '' : ' is-primary'}"><i class="ti ${escapeHtml(icon)}" aria-hidden="true"></i></div>
         <div class="confirm-dialog-main">
           <h2 class="confirm-dialog-title" id="confirmDialogTitle">${escapeHtml(title)}</h2>
           <p class="confirm-dialog-message" id="confirmDialogMessage">${escapeHtml(message)}</p>
         </div>
         <div class="confirm-dialog-actions">
           <button class="confirm-dialog-btn" type="button" data-confirm-dialog-cancel>${escapeHtml(cancelText)}</button>
-          <button class="confirm-dialog-btn ${variant === 'danger' ? 'is-danger' : ''}" type="button" data-confirm-dialog-confirm>${escapeHtml(confirmText)}</button>
+          <button class="confirm-dialog-btn ${isDanger ? 'is-danger' : 'is-primary'}" type="button" data-confirm-dialog-confirm>${escapeHtml(confirmText)}</button>
         </div>
       </div>
     `;
 
-    const onClick = (event) => {
-      if (event.target === overlay || event.target.closest('[data-confirm-dialog-cancel]')) {
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest('[data-confirm-dialog-cancel]')) {
         closeActive(false);
         return;
       }
-      if (event.target.closest('[data-confirm-dialog-confirm]')) closeActive(true);
+      if (target.closest('[data-confirm-dialog-confirm]')) closeActive(true);
     };
-    const onKeydown = (event) => {
-      if (event.key === 'Escape') closeActive(false);
-    };
+
+    document.body.appendChild(overlay);
+    const confirmButton = overlay.querySelector<HTMLElement>('[data-confirm-dialog-confirm]');
+    const cleanupBehavior = bindDialogBehavior({
+      overlay,
+      onClose: () => closeActive(false),
+      initialFocus: confirmButton,
+    });
     const cleanup = () => {
       overlay.removeEventListener('click', onClick);
-      document.removeEventListener('keydown', onKeydown);
+      cleanupBehavior();
     };
 
     activeDialog = { overlay, cleanup, resolve };
     overlay.addEventListener('click', onClick);
-    document.addEventListener('keydown', onKeydown);
-    document.body.appendChild(overlay);
-    overlay.querySelector('[data-confirm-dialog-confirm]')?.focus({ preventScroll: true });
   });
 
   const confirmDelete = (options = {} as any) => open({

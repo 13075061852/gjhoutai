@@ -22,8 +22,7 @@ body :is(.page-section, .dialog-card) :is(label, .custom-select, .custom-select-
 
 /* Explicit aliases avoid breaking tabs, canvas controls and icon-only buttons. */
 body :is(.ui-button, .analysis-toolbar-btn, .analysis-toolbar-btn-primary,
-  .biz-inventory-primary-btn, .biz-inventory-ghost-btn, .biz-inventory-danger-btn,
-  .confirm-dialog-btn, .cutout-reset-btn) {
+  .biz-inventory-primary-btn, .biz-inventory-ghost-btn, .confirm-dialog-btn) {
   min-height: var(--control-height-md);
   padding-inline: var(--space-3);
   gap: var(--space-2);

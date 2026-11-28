@@ -6,7 +6,7 @@
  */
 import { getLegacyApp } from '../core/app-context';
 import { AiCloudHistory } from '../../utils/aiCloudHistory';
-import { aiAnalysis, type AiAttachment, type AiRunEvent, type AiUsage, type AiSpectrumGallery } from '../../services/ai-analysis';
+import { aiAnalysis, type AiAttachment, type AiModelOption, type AiRunEvent, type AiUsage, type AiSpectrumGallery } from '../../services/ai-analysis';
 import { renderAiMarkdown } from '../../utils/aiMarkdown';
 import { formatAiResponseMetrics } from '../../utils/aiResponseMetrics';
 import { parseAiProjectAction, renderAiProjectActions, type AiProjectAction } from '../../utils/aiProjectActions';
@@ -20,7 +20,7 @@ import { parseAiFile, renderAiFileCard, type AiFile } from '../../utils/aiFiles'
 import '../../styles/pages/ai-files.css';
 import '../../styles/pages/ai-analysis.css';
 import '../../styles/pages/ai-business-actions.css';
-import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, renderSpectrumGalleries } from '../../utils/aiSpectrumGallery';
+import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, renderSpectrumGalleries } from '../../utils/aiSpectrumGallery';
 
 (function () {
   'use strict';
@@ -78,13 +78,14 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
   let lastPaint = 0;
   let paintTimer = 0;
   let bindings: AbortController | null = null;
+  let modelOptions: AiModelOption[] = [];
   let unmountImagePreview: (() => void) | null = null;
   let unmountFilePreview: (() => void) | null = null;
   let refs: Record<string, any> = {};
 
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const escapeHtml = (value: unknown) => App.utils?.escapeHtml?.(value) ?? String(value ?? '');
-  const markdown = (value: string, galleries: AiSpectrumGallery[] = [], artifacts: AiFile[] = []) => renderAiMarkdown(value, { resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries), managedFileUrls: artifacts.map(file => file.url) });
+  const markdown = (value: string, galleries: AiSpectrumGallery[] = [], artifacts: AiFile[] = [], hideSpectrumImages = false) => renderAiMarkdown(value, { resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries), managedFileUrls: artifacts.map(file => file.url), hideSpectrumImages });
   const uid = () => (typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
   const formatTime = (value: number) => {
@@ -175,6 +176,8 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
       attachBtn: el('aiAnalysisAttachBtn') as HTMLButtonElement | null,
       fileInput: el('aiAnalysisFileInput') as HTMLInputElement | null,
       sendBtn: el('aiAnalysisSendBtn') as HTMLButtonElement | null,
+      model: el<HTMLSelectElement>('aiAnalysisModel'),
+      modelWarning: el('aiAnalysisModelWarning'),
       stopBtn: el('aiAnalysisStopBtn') as HTMLButtonElement | null,
     };
   };
@@ -297,9 +300,12 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
       : turn.state === 'streaming' ? turn.notice || (executing ? '' : turn.text ? '正在生成' : turn.tools.length ? '正在整理回答' : '正在处理') : '';
     const state = stateText ? `<span class="ai-analysis-state" role="status">${turn.state === 'streaming' ? '<span class="ai-status-dot" aria-hidden="true"></span>' : ''}${escapeHtml(stateText)}</span>` : '';
     const question = activeSession()?.turns.slice(0, index).reverse().find(item => item.role === 'user')?.text || '';
-    const galleries = selectSpectrumGalleries(turn.spectrumGalleries || [], question);
-    const body = (turn.text ? markdown(turn.text, galleries, turn.artifacts) : '')
+    const proposals = turn.businessProposals || [];
+    const metadataTask = isSpectrumMetadataTask(question, proposals.some(proposal => proposal.dataset === 'spectrum_records'));
+    const galleries = metadataTask ? [] : selectSpectrumGalleries(turn.spectrumGalleries || [], question);
+    const body = (turn.text ? markdown(turn.text, galleries, turn.artifacts, metadataTask) : '')
       + (turn.state === 'streaming' ? '' : renderSpectrumGalleries(galleries, aiAnalysis.resolveAssetUrl));
+    const foldExplanation = metadataTask && proposals.length > 0 && (turn.text.trim().length > 100 || body.includes('<table>'));
     const error = turn.error ? `<div class="ai-analysis-error"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${escapeHtml(turn.error)}</span></div>` : '';
     const tokens = formatTokens(turn.usage);
     const metrics = formatAiResponseMetrics(turn, turn.state === 'done' ? turn.usage?.output : undefined);
@@ -314,10 +320,11 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
           ${tools.control}
         </div>
         ${tools.panel}
-        <div class="ai-analysis-text">${body}</div>
+        <div class="ai-analysis-text">${foldExplanation ? '' : body}</div>
         ${turn.artifacts?.length ? `<section class="ai-output-files" aria-label="生成的文件"><div class="ai-output-files-heading"><span>生成文件</span><span>${turn.artifacts.length} 个</span></div>${turn.artifacts.map(file => renderAiFileCard(file, aiAnalysis.resolveAssetUrl)).join('')}</section>` : ''}
         ${renderAiProjectActions(turn.projectActions || [], turn.state === 'streaming')}
-        ${renderBusinessActions(turn.businessProposals || [], turn.state === 'streaming')}
+        ${renderBusinessActions(proposals, turn.state === 'streaming')}
+        ${foldExplanation && turn.state !== 'streaming' ? `<details class="ai-business-explanation"><summary>查看 AI 说明</summary><div class="ai-analysis-text">${body}</div></details>` : ''}
         ${turn.retiredBusinessChange ? '<p class="ai-analysis-state">历史业务变更卡片已失效，请重新准备。</p>' : ''}
         ${error}${actions}
       </div>
@@ -421,7 +428,10 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
   const setComposerState = () => {
     const busy = Boolean(running) || historyLoading;
     const hasDraft = Boolean(refs.input?.value.trim() || pendingAttachments.length);
-    if (refs.sendBtn) (refs.sendBtn as HTMLButtonElement).disabled = busy || uploading || !hasDraft;
+    const imageConflict = hasModelImageConflict();
+    if (refs.sendBtn) (refs.sendBtn as HTMLButtonElement).disabled = busy || uploading || !hasDraft || imageConflict;
+    if (refs.model) refs.model.disabled = busy || uploading || modelOptions.length < 2;
+    if (refs.modelWarning) refs.modelWarning.hidden = !imageConflict;
     refs.form?.setAttribute('aria-busy', String(busy || uploading));
     if (refs.stopBtn) (refs.stopBtn as HTMLButtonElement).hidden = !running;
     if (refs.attachBtn) (refs.attachBtn as HTMLButtonElement).disabled = busy || uploading;
@@ -429,6 +439,34 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     refs.sessions?.querySelectorAll('button').forEach((button: HTMLButtonElement) => { button.disabled = busy; });
     if (refs.shell) refs.shell.classList.toggle('is-busy', busy);
     if (refs.shell) refs.shell.classList.toggle('is-uploading', uploading);
+  };
+
+  const hasModelImageConflict = () => {
+    const selected = modelOptions.find(model => model.id === refs.model?.value);
+    return Boolean(selected && !selected.input.includes('image') && pendingAttachments.some(({ file }) => file.type.startsWith('image/')));
+  };
+
+  const loadModelOptions = async (signal: AbortSignal) => {
+    const select = refs.model as HTMLSelectElement | null;
+    if (!select) return;
+    const option = (label: string, value: string) => Object.assign(document.createElement('option'), { textContent: label, value });
+    modelOptions = [];
+    select.replaceChildren(option('默认模型', ''));
+    setComposerState();
+    const result = await aiAnalysis.health(signal).catch(() => null);
+    if (signal.aborted || !result?.model.ready) return;
+    const { model } = result;
+    modelOptions = model.options || [];
+    const displayName = (id: string, name?: string) => {
+      if (name && name !== id) return name;
+      if (id === 'deepseek-flash') return 'DeepSeek V4.1 Flash';
+      if (id === 'deepseek-v4-pro') return 'DeepSeek V4 Pro';
+      return id;
+    };
+    const choices = modelOptions.map(item => option(displayName(item.id, item.name), item.id));
+    select.replaceChildren(...(choices.length ? choices : [option(displayName(model.modelId, model.name), '')]));
+    select.value = modelOptions.some(item => item.id === model.modelId) ? model.modelId : modelOptions[0]?.id || '';
+    setComposerState();
   };
 
   const resizeInput = () => {
@@ -524,7 +562,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     }
   };
 
-  const runAnalysis = async (question: string, attachments: AiAttachment[] = []) => {
+  const runAnalysis = async (question: string, attachments: AiAttachment[] = [], modelId: string = refs.model?.value || '') => {
     const context = cloudHistory;
     if (historyLoading) await historyReady;
     if (cloudHistory !== context) return;
@@ -548,7 +586,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     try {
       // Always collect the run ID, even if Stop was pressed while POST was pending,
       // so a just-created server run cannot be orphaned by cancelling its response.
-      const run = await aiAnalysis.start(prompt || '请看附件内容。', { threadId: session.id, attachments });
+      const run = await aiAnalysis.start(prompt || '请看附件内容。', { threadId: session.id, attachments, ...(modelId ? { modelId } : {}) });
       task.runId = run.id;
       if (controller.signal.aborted || running !== task) {
         void aiAnalysis.abort(run.id).catch(() => {});
@@ -586,10 +624,11 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
 
   const submit = async () => {
     const input = refs.input as HTMLTextAreaElement | null;
-    if (!input || running || uploading) return;
+    if (!input || running || uploading || hasModelImageConflict()) return;
     const value = input.value.trim();
     if (!value && !pendingAttachments.length) return;
     const files = [...pendingAttachments];
+    const modelId = refs.model?.value || '';
     input.value = '';
     resizeInput();
     if (!files.length) {
@@ -602,7 +641,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
       const uploaded = await uploadAttachments(files);
       pendingAttachments = [];
       renderAttachments();
-      void runAnalysis(value, uploaded);
+      void runAnalysis(value, uploaded, modelId);
     } catch (error) {
       // Upload failed before a conversation was sent: keep both files and the question.
       // Do not overwrite text the user has typed while the upload was pending.
@@ -803,6 +842,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
       closeHistory();
     }, options);
     refs.input?.addEventListener('input', () => { resizeInput(); setComposerState(); }, options);
+    refs.model?.addEventListener('change', setComposerState, options);
     refs.attachBtn?.addEventListener('click', () => {
       if (running || uploading) return;
       refs.fileInput?.click();
@@ -937,6 +977,7 @@ import { parseSpectrumGallery, selectSpectrumGalleries, spectrumImagePrefixes, r
     setComposerState();
     resizeInput();
     bind();
+    if (bindings) void loadModelOptions(bindings.signal);
     historyReady = context ? context.initialize(sessions).then((items) => {
       if (cloudHistory !== context) return;
       sessions = loadSessions(items);

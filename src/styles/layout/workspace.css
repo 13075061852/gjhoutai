@@ -17,7 +17,7 @@
   background: var(--sidebar-bg);
   border: 1px solid var(--sidebar-border);
   border-radius: 10px;
-  box-shadow: 0 2px 3px #152e3803;
+  box-shadow:none;
   color: var(--sidebar-text);
   overflow: hidden;
 }
@@ -60,14 +60,11 @@
 .app .shell .top-visited-item { height: 28px; font-size: 11px; font-weight: 500; padding-left: 10px; }
 .app .shell .top-visited-remove { width: 18px; height: 18px; }
 .app .shell .top-actions { gap: 10px; margin-left: 0; }
-.app .shell .pill-btn.primary { gap: 8px; height: 34px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--accent); box-shadow: none; font-size: 12px; }
-.app .shell .pill-btn.primary strong { color: inherit; display: inline; font-size: 12px; }
-.app .shell .pill-btn.primary:hover { background: var(--accent-soft); border-color: var(--accent); }
 .app .shell .top-auth-trigger { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); }
 .app .shell .content { padding: var(--workspace-page-pad); background: var(--bg); min-height: 0; }
 .app .shell .page-section { background: transparent; }
 .app .shell .page-section.active > * + * { margin-top: 0; }
-.app .shell :is(.analysis-filter-card, .analysis-panel, .spectrum-toolbar, .spectrum-filter-panel, .spectrum-gallery-panel, .spectrum-detail-panel, .business-panel, .config-module, .theme-settings-panel, .font-settings-panel) { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 3px #152e3803; }
+.app .shell :is(.analysis-filter-card, .analysis-panel, .spectrum-toolbar, .spectrum-filter-panel, .spectrum-gallery-panel, .spectrum-detail-panel, .business-panel, .config-module, .theme-settings-panel, .font-settings-panel) { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow:none; }
 .app .shell :is(.analysis-page, .spectrum-page, .business-page-shell, .config-form, .theme-settings-shell) { gap: var(--workspace-panel-gap); }
 .app .shell .spectrum-toolbar { padding: var(--workspace-panel-pad); gap: var(--workspace-panel-gap); }
 .app .shell .spectrum-search { height: 42px; background: var(--surface-2); border-radius: 6px; }
@@ -128,7 +125,7 @@
 .app .shell #inspectionReportUploadBtn > span,
 .app .shell #inspectionReportUploadBtn > .ti { color: inherit; }
 .app .shell .spectrum-card { border-radius: 8px; box-shadow: none; border: 1px solid var(--border); overflow: hidden; }
-.app .shell .spectrum-card:hover { border-color: var(--accent); box-shadow: 0 4px 12px #152e380a; }
+.app .shell .spectrum-card:hover { border-color: var(--accent); box-shadow:none; }
 .app .shell .spectrum-card-body { background: var(--surface); border-color: var(--border); padding: 14px; }
 .app .shell .spectrum-filter-head { padding: 16px; }
 .app .shell .inspection-reports-page { border-radius: 10px; border-color: var(--border); background: var(--surface); }
@@ -159,7 +156,7 @@
 .app .shell .config-module-icon { border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
 .app .shell .config-module h2 { font-size: 16px; }
 .app .shell .config-module-kicker { font-size: 10px; letter-spacing: .08em; }
-.app .shell .config-actions-panel { position: sticky; bottom: 0; padding: 16px 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 -4px 16px #152e3805; z-index: 5; }
+.app .shell .config-actions-panel { position: sticky; bottom: 0; padding: 16px 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow:none; z-index: 5; }
 .app .shell :is(.field input:not([type="radio"]):not([type="checkbox"]):not([type="range"]), .field textarea, .field select) { border-radius: 6px; background: var(--surface-2); box-shadow: none; font-size: 13px; }
 .app .shell .field label { font-size: 12px; }
 .app .shell :is(.save-btn, .send-btn) { border-radius: 6px; box-shadow: none; }
@@ -169,23 +166,10 @@
 .app .shell :is(.theme-settings-panel h2, .font-settings-panel h2) { font-size: 16px; }
 .app .shell .assistant { border-left: 1px solid var(--border); background: var(--surface); }
 /* Keep deferred assistant DOM inert until its controls have been initialized. */
-.app .shell .assistant.assistant-loading > .assistant-frame { display: none; }
-.app .shell .assistant.assistant-loading::after { content: '正在准备 AI 助手…'; position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--muted); font-size: 12px; pointer-events: none; }
-.app .shell .assistant.assistant-load-error::after { content: 'AI 助手加载失败，请刷新重试'; }
-.app .shell .assistant-rail-brand-mark svg { width: 24px; height: 24px; flex: none; }
-.app .shell .assistant-head { background: var(--surface); border-bottom: 1px solid var(--border); padding-inline: 18px; }
-.app .shell .assistant-body { background: var(--surface-2); }
-.app .shell .assistant-footer { background: var(--surface); padding: 16px; }
-.app .shell .chat-composer { border: 1px solid var(--border-2); border-radius: 10px; background: var(--surface); box-shadow: none; }
-.app .shell .chat-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.app .shell .assistant-rail { background: var(--surface-2); border-color: var(--border); }
-.app .shell .assistant-rail-new { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.app .shell .ai-message { border-radius: 9px; box-shadow: none; }
-.app .shell .ai-message.user { background: var(--accent-soft); color: var(--text); }
 .app .shell button:disabled { cursor: not-allowed; }
 .app .shell :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .app .shell .sidebar button:focus-visible { outline-color: var(--sidebar-focus); }
-.app .shell :is(.analysis-search, .spectrum-search):focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.app .shell :is(.analysis-search, .spectrum-search):focus-within { border-color: var(--accent); box-shadow:none; }
 /* One spacing rhythm across module layouts; nested panels never add outer padding twice. */
 .app .shell :is(.analysis-panel, .biz-office-table-panel) { padding: 0; }
 .app .shell :is(.analysis-panel-footer, .biz-office-table-head, .biz-office-pagination, .business-panel, .config-actions-panel) { padding: var(--workspace-panel-pad); }

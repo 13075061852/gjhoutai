@@ -48,6 +48,7 @@ const AI_ANALYSIS_MARKUP = `<section class="dashboard ai-analysis-page page-sect
                     <div class="ai-analysis-attachment-strip" id="aiAnalysisAttachments" aria-live="polite" hidden></div>
                     <textarea class="ai-analysis-input" id="aiAnalysisInput" rows="1" placeholder="描述你想完成的任务…" aria-label="输入分析问题" aria-describedby="aiAnalysisInputHint" enterkeyhint="send"></textarea>
                     <span class="ai-sr-only" id="aiAnalysisInputHint">支持添加图片或文件。Enter 发送，Shift+Enter 换行。</span>
+                    <p class="ai-analysis-model-warning" id="aiAnalysisModelWarning" role="status" hidden>当前模型不支持图片，请切换模型或移除图片。</p>
                     <div class="ai-analysis-composer-actions">
                       <input type="file" id="aiAnalysisFileInput" multiple hidden accept="image/*,.csv,.tsv,.txt,.json,.md,.log,.xml,.xlsx,.xls,.pdf,.docx" />
                       <button class="ai-analysis-attach" id="aiAnalysisAttachBtn" type="button" aria-label="添加图片或文件" title="添加图片或文件">
@@ -58,6 +59,11 @@ const AI_ANALYSIS_MARKUP = `<section class="dashboard ai-analysis-page page-sect
                         <span class="ai-analysis-capability" title="根据问题自动联网搜索"><i class="ti ti-world" aria-hidden="true"></i>联网搜索</span>
                       </span>
                       <span class="ai-analysis-keyboard-hint" aria-hidden="true">Enter 发送 · Shift+Enter 换行</span>
+                      <span class="ai-analysis-model-picker">
+                        <select class="ai-analysis-model js-no-custom-select" id="aiAnalysisModel" aria-label="选择 AI 模型" aria-describedby="aiAnalysisModelWarning" disabled>
+                          <option value="">默认模型</option>
+                        </select>
+                      </span>
                       <button class="ai-analysis-stop" id="aiAnalysisStopBtn" type="button" aria-label="停止分析" hidden>
                         <i class="ti ti-player-stop-filled" aria-hidden="true"></i><span>停止</span>
                       </button>

@@ -1,24 +1,17 @@
 /* Light and dark theme page overrides */
     /* Eye-care light theme tuning */
     body:not([data-theme="dark"]) .topbar,
-    body:not([data-theme="dark"]) .sidebar,
-    body:not([data-theme="dark"]) .assistant,
-    body:not([data-theme="dark"]) .assistant-frame,
-    body:not([data-theme="dark"]) .assistant-main,
-    body:not([data-theme="dark"]) .assistant-head,
-    body:not([data-theme="dark"]) .spectrum-toolbar,
-    body:not([data-theme="dark"]) .spectrum-filter-panel,
-    body:not([data-theme="dark"]) .spectrum-gallery-panel,
-    body:not([data-theme="dark"]) .spectrum-detail-panel,
-    body:not([data-theme="dark"]) .cutout-toolbar,
-    body:not([data-theme="dark"]) .cutout-control-panel,
-    body:not([data-theme="dark"]) .cutout-canvas-panel,
-    body:not([data-theme="dark"]) .analysis-filter-card,
-    body:not([data-theme="dark"]) .analysis-panel,
-    body:not([data-theme="dark"]) .analysis-table-wrap,
-    body:not([data-theme="dark"]) .config-card,
-    body:not([data-theme="dark"]) .config-module,
-    body:not([data-theme="dark"]) .config-actions-panel{
+body:not([data-theme="dark"]) .sidebar,
+body:not([data-theme="dark"]) .assistant,
+body:not([data-theme="dark"]) .spectrum-toolbar,
+body:not([data-theme="dark"]) .spectrum-filter-panel,
+body:not([data-theme="dark"]) .spectrum-gallery-panel,
+body:not([data-theme="dark"]) .spectrum-detail-panel,
+body:not([data-theme="dark"]) .analysis-filter-card,
+body:not([data-theme="dark"]) .analysis-panel,
+body:not([data-theme="dark"]) .analysis-table-wrap,
+body:not([data-theme="dark"]) .config-module,
+body:not([data-theme="dark"]) .config-actions-panel{
       background:var(--surface);
       border-color:var(--border);
     }
@@ -28,28 +21,14 @@ body:not([data-theme="dark"]) .spectrum-page,
 body:not([data-theme="dark"]) .analysis-page{
       background:var(--bg);
     }
-    body:not([data-theme="dark"]) .assistant-body{
-      background:var(--chat-bg);
-    }
-    body:not([data-theme="dark"]) .assistant-body{
-      padding:0;
-    }
-    body:not([data-theme="dark"]) .assistant-footer{
-      background:var(--chat-footer-bg);
-    }
     body:not([data-theme="dark"]) .spectrum-card,
-    body:not([data-theme="dark"]) .spectrum-detail-field input,
-    body:not([data-theme="dark"]) .spectrum-detail-field textarea,
-    body:not([data-theme="dark"]) .spectrum-detail-tag-editor input,
-    body:not([data-theme="dark"]) .spectrum-category-search,
-    body:not([data-theme="dark"]) .spectrum-search,
-    body:not([data-theme="dark"]) .cutout-panel-block,
-    body:not([data-theme="dark"]) .cutout-crop-grid input,
-    body:not([data-theme="dark"]) .cutout-reset-btn,
-    body:not([data-theme="dark"]) .analysis-toolbar-btn,
-    body:not([data-theme="dark"]) .sidebar-search,
-    body:not([data-theme="dark"]) .chat-composer,
-    body:not([data-theme="dark"]) .ai-message:not(.user){
+body:not([data-theme="dark"]) .spectrum-detail-field input,
+body:not([data-theme="dark"]) .spectrum-detail-field textarea,
+body:not([data-theme="dark"]) .spectrum-detail-tag-editor input,
+body:not([data-theme="dark"]) .spectrum-category-search,
+body:not([data-theme="dark"]) .spectrum-search,
+body:not([data-theme="dark"]) .analysis-toolbar-btn,
+body:not([data-theme="dark"]) .sidebar-search{
       background:var(--surface);
       border-color:var(--border);
     }
@@ -88,11 +67,6 @@ body:not([data-theme="dark"]) .analysis-page{
       background:#edf3f9;
       border-color:#dce5f0;
     }
-    body:not([data-theme="dark"]) .ai-box,
-    body:not([data-theme="dark"]) .ai-box-scroll{
-      background:transparent;
-      min-height:100%;
-    }
     body:not([data-theme="dark"]) .spectrum-view-switch::before,
     body:not([data-theme="dark"]) .spectrum-mode-switch::before,
     body:not([data-theme="dark"]) .spectrum-card-image img,
@@ -102,7 +76,7 @@ body:not([data-theme="dark"]) .analysis-page{
     }
     body:not([data-theme="dark"]) .spectrum-view-switch::before,
     body:not([data-theme="dark"]) .spectrum-mode-switch::before{
-      background:#2563eb;
+      background:var(--accent);
     }
     body:not([data-theme="dark"]) .spectrum-mode-btn.is-active,
     body:not([data-theme="dark"]) .spectrum-icon-btn.is-active{
@@ -123,7 +97,7 @@ body:not([data-theme="dark"]) .analysis-page{
     body:not([data-theme="dark"]) .spectrum-card.is-selected:hover{
       border-color:var(--accent);
       background:var(--accent-soft);
-      box-shadow:0 0 0 3px var(--accent-soft);
+      box-shadow:none;
     }
     body:not([data-theme="dark"]) .spectrum-card.is-selected .spectrum-card-body{
       background:var(--accent-soft);
@@ -210,8 +184,8 @@ body:not([data-theme="dark"]) .analysis-page{
       background:var(--surface-2);
     }
     body:not([data-theme="dark"]) .model-dropdown-option.is-active{
-      background:rgba(37,99,235,.12);
-      box-shadow:inset 3px 0 0 var(--accent);
+      background:var(--accent-soft);
+      box-shadow:none;
     }
     body:not([data-theme="dark"]) .model-dropdown-option.is-active .model-dropdown-option-label{
       color:var(--accent);
@@ -314,33 +288,24 @@ body[data-theme="dark"] .content,
 body[data-theme="dark"] .dashboard,
 body[data-theme="dark"] .analysis-page,
 body[data-theme="dark"] .spectrum-page,
-body[data-theme="dark"] .theme-settings-page,
-body[data-theme="dark"] .assistant-body{
+body[data-theme="dark"] .theme-settings-page{
       background:var(--bg);
     }
     body[data-theme="dark"] .topbar,
-    body[data-theme="dark"] .sidebar,
-    body[data-theme="dark"] .sidebar-footer,
-    body[data-theme="dark"] .assistant,
-    body[data-theme="dark"] .assistant-frame,
-    body[data-theme="dark"] .assistant-main,
-    body[data-theme="dark"] .assistant-head,
-    body[data-theme="dark"] .assistant-footer,
-    body[data-theme="dark"] .config-card,
-    body[data-theme="dark"] .config-module,
-    body[data-theme="dark"] .config-actions-panel,
-    body[data-theme="dark"] .analysis-filter-card,
-    body[data-theme="dark"] .analysis-panel,
-    body[data-theme="dark"] .spectrum-toolbar,
-    body[data-theme="dark"] .spectrum-filter-panel,
-    body[data-theme="dark"] .spectrum-gallery-panel,
-    body[data-theme="dark"] .spectrum-detail-panel,
-    body[data-theme="dark"] .cutout-toolbar,
-    body[data-theme="dark"] .cutout-control-panel,
-    body[data-theme="dark"] .cutout-canvas-panel,
-    body[data-theme="dark"] .theme-settings-panel,
-    body[data-theme="dark"] .font-settings-panel,
-    body[data-theme="dark"] .theme-card{
+body[data-theme="dark"] .sidebar,
+body[data-theme="dark"] .sidebar-footer,
+body[data-theme="dark"] .assistant,
+body[data-theme="dark"] .config-module,
+body[data-theme="dark"] .config-actions-panel,
+body[data-theme="dark"] .analysis-filter-card,
+body[data-theme="dark"] .analysis-panel,
+body[data-theme="dark"] .spectrum-toolbar,
+body[data-theme="dark"] .spectrum-filter-panel,
+body[data-theme="dark"] .spectrum-gallery-panel,
+body[data-theme="dark"] .spectrum-detail-panel,
+body[data-theme="dark"] .theme-settings-panel,
+body[data-theme="dark"] .font-settings-panel,
+body[data-theme="dark"] .theme-card{
       background:var(--surface);
       border-color:var(--border);
       color:var(--text);
@@ -391,35 +356,32 @@ body[data-theme="dark"] .assistant-body{
       background:var(--surface-2);
     }
     body[data-theme="dark"] .analysis-search,
-    body[data-theme="dark"] .analysis-search-suggest,
-    body[data-theme="dark"] .analysis-search-suggest-item,
-    body[data-theme="dark"] .analysis-toolbar-btn,
-    body[data-theme="dark"] .analysis-sheet-tab,
-    body[data-theme="dark"] .analysis-page-btn,
-    body[data-theme="dark"] .analysis-page-number,
-    body[data-theme="dark"] .spectrum-search,
-    body[data-theme="dark"] .spectrum-view-switch,
-    body[data-theme="dark"] .spectrum-mode-switch,
-    body[data-theme="dark"] .spectrum-sort-field select,
-    body[data-theme="dark"] .spectrum-detail-toggle,
-    body[data-theme="dark"] .spectrum-filter-btn,
-    body[data-theme="dark"] .spectrum-action-btn,
-    body[data-theme="dark"] .spectrum-selected-empty,
-    body[data-theme="dark"] .spectrum-selected-item,
-    body[data-theme="dark"] .spectrum-tag-filter,
-    body[data-theme="dark"] .spectrum-card,
-    body[data-theme="dark"] .spectrum-card-body,
-    body[data-theme="dark"] .spectrum-detail-field input,
-    body[data-theme="dark"] .spectrum-detail-field textarea,
-    body[data-theme="dark"] .spectrum-category-search,
-    body[data-theme="dark"] .spectrum-category-search input,
-    body[data-theme="dark"] .spectrum-detail-tag-list,
-    body[data-theme="dark"] .spectrum-detail-list div,
-    body[data-theme="dark"] .spectrum-detail-modal-close,
-    body[data-theme="dark"] .cutout-panel-block,
-    body[data-theme="dark"] .cutout-crop-grid input,
-    body[data-theme="dark"] .cutout-reset-btn,
-    body[data-theme="dark"] .theme-reset-btn{
+body[data-theme="dark"] .analysis-search-suggest,
+body[data-theme="dark"] .analysis-search-suggest-item,
+body[data-theme="dark"] .analysis-toolbar-btn,
+body[data-theme="dark"] .analysis-sheet-tab,
+body[data-theme="dark"] .analysis-page-btn,
+body[data-theme="dark"] .analysis-page-number,
+body[data-theme="dark"] .spectrum-search,
+body[data-theme="dark"] .spectrum-view-switch,
+body[data-theme="dark"] .spectrum-mode-switch,
+body[data-theme="dark"] .spectrum-sort-field select,
+body[data-theme="dark"] .spectrum-detail-toggle,
+body[data-theme="dark"] .spectrum-filter-btn,
+body[data-theme="dark"] .spectrum-action-btn,
+body[data-theme="dark"] .spectrum-selected-empty,
+body[data-theme="dark"] .spectrum-selected-item,
+body[data-theme="dark"] .spectrum-tag-filter,
+body[data-theme="dark"] .spectrum-card,
+body[data-theme="dark"] .spectrum-card-body,
+body[data-theme="dark"] .spectrum-detail-field input,
+body[data-theme="dark"] .spectrum-detail-field textarea,
+body[data-theme="dark"] .spectrum-category-search,
+body[data-theme="dark"] .spectrum-category-search input,
+body[data-theme="dark"] .spectrum-detail-tag-list,
+body[data-theme="dark"] .spectrum-detail-list div,
+body[data-theme="dark"] .spectrum-detail-modal-close,
+body[data-theme="dark"] .theme-reset-btn{
       background:var(--surface-2);
       border-color:var(--border);
       color:var(--text-2);
@@ -448,7 +410,7 @@ body[data-theme="dark"] .assistant-body{
       color:var(--text);
     }
     body[data-theme="dark"] .spectrum-card.is-selected{
-      box-shadow:0 0 0 3px var(--accent-soft);
+      box-shadow:none;
     }
     body[data-theme="dark"] .spectrum-card.is-selected .spectrum-card-body{
       background:var(--accent-soft);
@@ -488,11 +450,6 @@ body[data-theme="dark"] .assistant-body{
       background:var(--surface-3);
       border-color:var(--border);
     }
-    body[data-theme="dark"] .cutout-preview-frame,
-    body[data-theme="dark"] .cutout-empty{
-      background-color:var(--surface-3);
-      color:var(--muted);
-    }
     body[data-theme="dark"] .analysis-table th,
     body[data-theme="dark"] .analysis-table td{
       background:var(--surface);
@@ -522,56 +479,38 @@ body[data-theme="dark"] .assistant-body{
     body[data-theme="dark"] .analysis-table tbody tr.is-selected td{
       background:color-mix(in srgb,var(--surface) 84%,var(--accent) 16%);
     }
-    body[data-theme="dark"] .ai-message.is-pending{
-      border-color:color-mix(in srgb, var(--accent) 24%, var(--border));
-      background:color-mix(in srgb, var(--surface-2) 78%, var(--accent-soft));
-    }
-    body[data-theme="dark"] .send-btn.is-stop{
-      background:#dc2626;
-      color:#fff;
-    }
-    body[data-theme="dark"] .send-btn.is-stop.is-stopping{
-      background:#991b1b;
-    }
     body[data-theme="dark"] #analysisSearchInput,
-    body[data-theme="dark"] .spectrum-search input,
-    body[data-theme="dark"] .chat-input,
-    body[data-theme="dark"] .sidebar-search input{
+body[data-theme="dark"] .spectrum-search input,
+body[data-theme="dark"] .sidebar-search input{
       color:var(--text);
     }
     body[data-theme="dark"] .analysis-panel-title,
-    body[data-theme="dark"] .spectrum-panel-title,
-    body[data-theme="dark"] .spectrum-card-title,
-    body[data-theme="dark"] .spectrum-selected-main span,
-    body[data-theme="dark"] .spectrum-empty-title,
-    body[data-theme="dark"] .spectrum-detail-title,
-    body[data-theme="dark"] .spectrum-delete-title,
-    body[data-theme="dark"] .theme-card-head strong,
-    body[data-theme="dark"] .cutout-title-block h1,
-    body[data-theme="dark"] .cutout-panel-title,
-    body[data-theme="dark"] .cutout-preview-title{
+body[data-theme="dark"] .spectrum-panel-title,
+body[data-theme="dark"] .spectrum-card-title,
+body[data-theme="dark"] .spectrum-selected-main span,
+body[data-theme="dark"] .spectrum-empty-title,
+body[data-theme="dark"] .spectrum-detail-title,
+body[data-theme="dark"] .spectrum-delete-title,
+body[data-theme="dark"] .theme-card-head strong{
       color:var(--text);
     }
     body[data-theme="dark"] .analysis-panel-count,
-    body[data-theme="dark"] .analysis-footer-total,
-    body[data-theme="dark"] .analysis-select-field,
-    body[data-theme="dark"] .analysis-selection-meta,
-    body[data-theme="dark"] .analysis-search,
-    body[data-theme="dark"] .analysis-search-suggest-type,
-    body[data-theme="dark"] .spectrum-muted,
-    body[data-theme="dark"] .spectrum-filter-label,
-    body[data-theme="dark"] .spectrum-filter-counts em,
-    body[data-theme="dark"] .spectrum-selected-main em,
-    body[data-theme="dark"] .spectrum-card-meta,
-    body[data-theme="dark"] .spectrum-empty-text,
-    body[data-theme="dark"] .spectrum-detail-code,
-    body[data-theme="dark"] .spectrum-detail-field,
-    body[data-theme="dark"] .spectrum-detail-list dt,
-    body[data-theme="dark"] .spectrum-delete-text,
-    body[data-theme="dark"] .theme-card-desc,
-    body[data-theme="dark"] .cutout-kicker,
-    body[data-theme="dark"] .cutout-preview-subtitle,
-    body[data-theme="dark"] .cutout-range-field{
+body[data-theme="dark"] .analysis-footer-total,
+body[data-theme="dark"] .analysis-select-field,
+body[data-theme="dark"] .analysis-selection-meta,
+body[data-theme="dark"] .analysis-search,
+body[data-theme="dark"] .analysis-search-suggest-type,
+body[data-theme="dark"] .spectrum-muted,
+body[data-theme="dark"] .spectrum-filter-label,
+body[data-theme="dark"] .spectrum-filter-counts em,
+body[data-theme="dark"] .spectrum-selected-main em,
+body[data-theme="dark"] .spectrum-card-meta,
+body[data-theme="dark"] .spectrum-empty-text,
+body[data-theme="dark"] .spectrum-detail-code,
+body[data-theme="dark"] .spectrum-detail-field,
+body[data-theme="dark"] .spectrum-detail-list dt,
+body[data-theme="dark"] .spectrum-delete-text,
+body[data-theme="dark"] .theme-card-desc{
       color:var(--muted);
     }
     body[data-theme="dark"] .analysis-empty{
@@ -581,14 +520,10 @@ body[data-theme="dark"] .assistant-body{
     }
     body[data-theme="dark"] .spectrum-view-switch::before,
     body[data-theme="dark"] .spectrum-mode-switch::before{
-      background:var(--surface);
-    }
-    body[data-theme="dark"] .spectrum-view-switch::before,
-    body[data-theme="dark"] .spectrum-mode-switch::before{
-      background:#60a5fa;
+      background:var(--accent);
     }
     body[data-theme="dark"] .analysis-search-mode::before{
-      background:#60a5fa;
+      background:var(--accent);
     }
     body[data-theme="dark"] .analysis-search-mode-btn.is-active{
       color:#06131f;
@@ -694,85 +629,17 @@ body[data-theme="dark"] .assistant-body{
       border-color:var(--accent);
       color:#06131f;
     }
-    body[data-theme="dark"] .business-panel,
-    body[data-theme="dark"] .business-table-wrap{
+    body[data-theme="dark"] .business-panel{
       background:var(--surface);
       border-color:var(--border);
       color:var(--text);
     }
-    body[data-theme="dark"] .business-table th{
-      background:var(--surface-2);
-      border-color:var(--border);
-    }
-    body[data-theme="dark"] .business-table td{
-      background:var(--surface);
-      border-color:var(--border);
-      color:var(--text-2);
-    }
-    body[data-theme="dark"] .business-panel-head h2{
-      color:var(--text);
-    }
-    body[data-theme="dark"] .business-panel-head span,
-    body[data-theme="dark"] .business-table th{
-      color:var(--muted);
-    }
-    body[data-theme="dark"] .biz-stat-strip article,
-    body[data-theme="dark"] .biz-kanban-column,
-    body[data-theme="dark"] .biz-order-card,
-    body[data-theme="dark"] .biz-template-card,
-    body[data-theme="dark"] .biz-print-queue li,
-    body[data-theme="dark"] .biz-reserve-item,
-    body[data-theme="dark"] .biz-material-ready > div:not(.business-panel-head),
-    body[data-theme="dark"] .biz-role-card b,
-    body[data-theme="dark"] .biz-permission-summary article{
-      background:var(--surface-2);
-      border-color:var(--border);
-      color:var(--text-2);
-    }
-    body[data-theme="dark"] .biz-order-toolbar button,
-    body[data-theme="dark"] .biz-directory button,
-    body[data-theme="dark"] .biz-role-list button,
-    body[data-theme="dark"] .biz-formula-list button,
-    body[data-theme="dark"] .biz-formula-row-actions button,
     body[data-theme="dark"] .biz-formula-table-actions select,
-    body[data-theme="dark"] .biz-formula-page-size select,
-    body[data-theme="dark"] .biz-formula-page-btn,
-    body[data-theme="dark"] .biz-permission-reset-btn,
-    body[data-theme="dark"] .biz-permission-toggle,
-    body[data-theme="dark"] .biz-permission-row span{
+body[data-theme="dark"] .biz-formula-page-size select,
+body[data-theme="dark"] .biz-formula-page-btn{
       background:var(--surface-2);
       border-color:var(--border);
       color:var(--text-2);
-    }
-    body[data-theme="dark"] .biz-order-toolbar .is-active,
-    body[data-theme="dark"] .biz-directory .is-active,
-    body[data-theme="dark"] .biz-role-list .is-active,
-    body[data-theme="dark"] .biz-formula-list .is-active,
-    body[data-theme="dark"] .biz-permission-toggle.on,
-    body[data-theme="dark"] .biz-permission-row .on{
-      background:var(--accent-soft);
-      border-color:var(--accent);
-      color:var(--accent);
-    }
-    body[data-theme="dark"] .biz-role-card.is-active b{
-      background:var(--accent);
-      color:#fff;
-    }
-    body[data-theme="dark"] .biz-role-card.is-active{
-      background:var(--accent-soft);
-      border-color:color-mix(in srgb, var(--accent) 30%, transparent);
-    }
-    body[data-theme="dark"] .biz-permission-table{
-      border-color:var(--border);
-    }
-    body[data-theme="dark"] .biz-permission-row:hover{
-      background:rgba(37,99,235,.06);
-    }
-    body[data-theme="dark"] .biz-ingredient div{
-      background:var(--surface-3);
-    }
-    body[data-theme="dark"] .biz-paper{
-      border-color:var(--border);
     }
     body[data-theme="dark"] .model-dropdown-trigger,
     body[data-theme="dark"] .model-dropdown-panel{
@@ -821,7 +688,7 @@ body[data-theme="dark"] .assistant-body{
     }
     body[data-theme="dark"] .model-dropdown-option.is-active{
       background:rgba(96,165,250,.18);
-      box-shadow:inset 3px 0 0 var(--accent);
+      box-shadow:none;
     }
     body[data-theme="dark"] .model-dropdown-option-meta{
       background:var(--accent-soft);

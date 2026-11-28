@@ -18,8 +18,9 @@ export const config = {
   providerId: process.env.AI_PROVIDER_ID || 'kingpolymer',
   /** 自定义端点地址，例如 https://api.apimart.ai/v1。留空则使用 pi 内置 provider。 */
   baseUrl: (process.env.AI_BASE_URL || '').replace(/\/+$/, ''),
-  /** 模型：`provider:model`（如 deepseek:deepseek-chat）或仅 model（配合 AI_PROVIDER_ID）。 */
+  /** 默认模型：`provider:model` 或仅 model（配合 AI_PROVIDER_ID）。 */
   modelRef: (process.env.AI_MODEL || '').trim(),
+  extraModels: (process.env.AI_EXTRA_MODELS || '').split(',').map(id => id.trim()).filter(Boolean),
   thinkingLevel: process.env.AI_THINKING_LEVEL || 'off',
   /** 模型支持的输入模态，逗号分隔（text,image）。 */
   modelInput: (process.env.AI_MODEL_INPUT || 'text,image')
@@ -67,6 +68,27 @@ export function resolveModelRef() {
 
 export const usesCustomEndpoint = () => Boolean(config.baseUrl && resolveModelRef());
 
+const officialDeepSeekModels = new Map([
+  ['deepseek-flash', { name: 'DeepSeek V4.1 Flash', input: ['text', 'image'], reasoning: true }],
+  ['deepseek-v4-pro', { name: 'DeepSeek V4 Pro', input: ['text'], reasoning: true }],
+]);
+
+export function configuredModelSpecs() {
+  const ref = resolveModelRef();
+  if (!ref) return [];
+  const isDeepSeek = ref.providerId === 'deepseek' && (!config.baseUrl || /^https:\/\/api\.deepseek\.com(?:\/v1)?$/i.test(config.baseUrl));
+  const supported = isDeepSeek ? officialDeepSeekModels : new Map();
+  const ids = new Set([ref.modelId, ...supported.keys(), ...config.extraModels]);
+  return [...ids].map(id => {
+    const known = supported.get(id);
+    const model = { id, name: id, input: ['text'], ...known };
+    if (id === ref.modelId && config.modelInput.length) {
+      model.input = known ? known.input.filter(mode => mode === 'text' || config.modelInput.includes(mode)) : config.modelInput;
+    }
+    return model;
+  });
+}
+
 /**
  * 准备 pi 的 agent 目录。
  * 自定义端点（apimart 等 OpenAI 兼容服务）写 models.json；
@@ -78,22 +100,21 @@ export async function ensureAgentDir() {
   const ref = resolveModelRef();
   if (!config.baseUrl || !ref) return { modelsPath: null };
   const apiKeyEnv = process.env.AI_API_KEY_ENV || 'AI_API_KEY';
-  const customModel = {
-    id: ref.modelId,
-    input: config.modelInput.length ? config.modelInput : ['text'],
+  const models = configuredModelSpecs().map(model => ({
+    ...model,
     inputLimits: {
       images: {
         resize: { maxWidth: 1568, maxHeight: 1568, maxBytes: 4_500_000, jpegQuality: 80 },
       },
     },
-  };
+  }));
   const payload = {
     providers: {
       [ref.providerId]: {
         baseUrl: config.baseUrl,
         api: 'openai-completions',
         apiKey: `\${${apiKeyEnv}}`,
-        models: [customModel],
+        models,
       },
     },
   };

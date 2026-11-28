@@ -59,8 +59,8 @@ const limitSchema = Type.Optional(Type.Integer({
 }));
 
 const spectrumListResult = (params, context = {}) => {
-  const result = buildSpectrumListing(spectrumRecords(), params, { question: context.question });
-  return textResult(result, { spectrumGallery: result.spectrumGallery });
+  const result = buildSpectrumListing(spectrumRecords(), params, { question: context.question, includeImages: params.includeImages === true });
+  return textResult(result, result.spectrumGallery ? { spectrumGallery: result.spectrumGallery } : undefined);
 };
 
 const businessToolsBase = [
@@ -92,19 +92,19 @@ const businessToolsBase = [
   {
     name: 'list_spectrum_records',
     label: '查询图谱记录',
-    description: '查询「图谱分析」图谱库记录，返回编号、标题、登记类型（FTIR/TGA/DSC）、分类、日期、标签和图片地址。仅元信息，未做图像识别，登记/标题可能误标。按型号查全类型候选，核验前不要因登记类型排除候选；分析/展示前用read_spectrum_image读取实际图片。',
+    description: '查询「图谱分析」图谱库的编号、标题、登记类型（FTIR/TGA/DSC）、分类、日期和标签。仅在用户要看图或需要分析图片时传 includeImages=true；名称、标签等元数据修改只查询记录。登记信息未做图像识别。',
     promptSnippet: 'list_spectrum_records: 查询图谱库里的 FTIR/TGA/DSC 谱图记录',
     promptGuidelines: [
       '用户提到图谱、谱图、红外、FTIR、TGA、DSC 时先调用本工具，不要凭记忆回答有没有。',
       '不要把图谱库记录与检测报告、数据识别记录混为一谈。',
-      '登记类型不是图像识别：按型号先查全类型候选，随后用read_spectrum_image核对坐标轴；无法读取则注明未核验。',
-      'spectrumGallery已保证DSC/TGA/FTIR存在时各选一张，界面会自动展示；优先读取这些id，不用重复FTIR占掉DSC名额。',
+      '需要看图或分析图像时按型号查全类型候选，用read_spectrum_image核对坐标轴；无法读取则注明未核验。spectrumGallery为界面按类型各选一张。',
     ],
     parameters: Type.Object({
       keyword: Type.Optional(Type.String({ description: '型号、编号、标题、分类、标签或备注关键字，例如 320G6-B1S' })),
       type: Type.Optional(Type.String({ description: '仅按登记类型筛选：FTIR、TGA或DSC，不代表实际图像类型；查型号时优先不传，避免漏掉误标记录' })),
       category: Type.Optional(Type.String({ description: '分类，例如 广俊、中蓝、长春、宝理' })),
       tag: Type.Optional(Type.String({ description: '标签，例如 320、PBT、阻燃剂' })),
+      includeImages: Type.Optional(Type.Boolean({ description: '用户要查看图谱图片或任务需要图像分析时设为 true；找记录、核对数量、改标签/名称等元数据时省略。' })),
       limit: limitSchema,
     }, { additionalProperties: false }),
     execute: (_id, params) => guard(() => spectrumListResult(params)),

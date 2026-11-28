@@ -70,6 +70,8 @@ export type AiRunInfo = {
   usage?: AiUsage | null;
 };
 
+export type AiModelOption = { id: string; name: string; input: string[] };
+
 export type AiAttachment = {
   id: string;
   name: string;
@@ -121,7 +123,7 @@ const parseFrame = (frame: string): AiRunEvent | null => {
 /** 发起一次分析运行，返回 runId；随后用 streamAiRun 订阅事件。 */
 export const startAiRun = async (
   prompt: string,
-  { threadId, signal, attachments }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }> } = {},
+  { threadId, signal, attachments, modelId }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }>; modelId?: string } = {},
 ): Promise<AiRunInfo> => {
   const response = await fetchWithTimeout(buildUrl('/api/ai/runs'), {
     method: 'POST',
@@ -130,6 +132,7 @@ export const startAiRun = async (
     body: JSON.stringify({
       prompt,
       ...(threadId ? { threadId } : {}),
+      ...(modelId ? { modelId } : {}),
       ...(attachments?.length ? { attachments: attachments.map((item) => ({ id: item.id })) } : {}),
     }),
     signal,
@@ -243,7 +246,7 @@ export const streamAiRun = async (
 export const fetchAiHealth = async (signal?: AbortSignal) => {
   const response = await fetchWithTimeout(buildUrl('/api/ai/health'), { credentials: 'include', signal }, DEFAULT_FETCH_TIMEOUT_MS);
   if (!response.ok) return null;
-  return response.json() as Promise<{ ok: boolean; model: { ready: boolean; providerId: string; modelId: string; reason?: string } }>;
+  return response.json() as Promise<{ ok: boolean; model: { ready: boolean; providerId: string; modelId: string; name?: string; input?: string[]; options?: AiModelOption[]; reason?: string } }>;
 };
 
 export async function submitAiProjectAction(id: string, threadId: string, operation: 'confirm' | 'cancel'): Promise<AiProjectAction> {

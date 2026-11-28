@@ -5,44 +5,35 @@
 
   const App = ensureLegacyApp();
   const PublicApp = ensurePublicApp();
-  let activeBurst = null;
-  let activeTimer = null;
+  let activeBurst: HTMLSpanElement | null = null;
+  let activeTimer: number | null = null;
+  let listenerBound = false;
 
   const dialogSelector = [
     '.dialog-overlay',
     '.confirm-dialog-overlay',
-    '.ai-call-detail-modal',
   ].join(',');
 
   const directConsentSelector = [
     '[data-confirm-dialog-confirm]',
     '[data-spectrum-upload-overwrite]',
     '[data-spectrum-upload-issue-close]',
-    '[data-inventory-save-material]',
-    '[data-inventory-save-category]',
-    '[data-supplier-save]',
-    '[data-archive-save]',
   ].join(',');
 
   const negativeSelector = [
     '[data-confirm-dialog-cancel]',
-    '[data-inventory-cancel-material]',
-    '[data-inventory-cancel-category]',
-    '[data-supplier-cancel]',
-    '[data-archive-cancel]',
     '[data-spectrum-upload-skip]',
     '[data-spectrum-detail-close]',
     '[data-spectrum-preview-close]',
-    '[data-ai-call-close]',
     '[aria-label*="关闭"]',
   ].join(',');
 
   const consentTextPattern = /^(确认|确定|同意|保存|添加|新增|应用|提交|完成|知道了|全部覆盖|覆盖|继续)/;
   const destructiveTextPattern = /(删除|清空|移除)/;
 
-  const getButtonText = (button) => (button?.textContent || '').replace(/\s+/g, '').trim();
+  const getButtonText = (button: Element | null) => (button?.textContent || '').replace(/\s+/g, '').trim();
 
-  const isConsentButton = (button) => {
+  const isConsentButton = (button: Element | null): button is HTMLButtonElement => {
     if (!(button instanceof HTMLButtonElement) || button.disabled) return false;
     if (!button.closest(dialogSelector)) return false;
     if (button.matches(negativeSelector)) return false;
@@ -63,7 +54,7 @@
     activeBurst = null;
   };
 
-  const createBurst = (button) => {
+  const createBurst = (button: HTMLButtonElement) => {
     cleanupBurst();
     const rect = button.getBoundingClientRect();
     const size = Math.max(42, Math.min(64, Math.max(rect.width, rect.height) * 0.62));
@@ -79,7 +70,7 @@
     activeTimer = window.setTimeout(cleanupBurst, 720);
   };
 
-  const play = (button) => {
+  const play = (button: HTMLButtonElement | null) => {
     if (!button || App.animations?.prefersReducedMotion?.()) return false;
     button.classList.remove('is-consent-animating');
     void button.offsetWidth;
@@ -89,14 +80,28 @@
     return true;
   };
 
-  const onClick = (event) => {
-    const button = event.target?.closest?.('button');
+  const onClick = (event: MouseEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const button = target?.closest('button') ?? null;
     if (isConsentButton(button)) play(button);
   };
 
-  document.addEventListener('click', onClick, true);
+  const bind = () => {
+    if (listenerBound) return;
+    document.addEventListener('click', onClick, true);
+    listenerBound = true;
+  };
 
-  const api = { play, cleanup: cleanupBurst };
+  const cleanup = () => {
+    cleanupBurst();
+    if (!listenerBound) return;
+    document.removeEventListener('click', onClick, true);
+    listenerBound = false;
+  };
+
+  bind();
+
+  const api = { play, cleanup };
   App.dialogConsentAnimation = api;
   PublicApp.dialogConsentAnimation = api;
 }());

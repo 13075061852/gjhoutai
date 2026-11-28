@@ -55,10 +55,10 @@ test('explains how to handle attachments and return images or files', () => {
   const prompt = buildSystemPrompt();
   assert.match(prompt, /服务器已读出/);
   assert.match(prompt, /只有【以下文件只有文件名，服务器无法解析其内容】区块/);
-  assert.match(prompt, /用 Markdown 图片直接展示/);
+  assert.match(prompt, /且没有结构化图谱时，用工具返回的 imageUrl 插入 Markdown 图片/);
   assert.match(prompt, /只能引用工具真实返回的地址/);
-  assert.match(prompt, /每张图片的替代文字必须写工具返回的完整图谱名称和日期/);
-  assert.match(prompt, /名称只是原登记名称，不是类型核验依据/);
+  assert.match(prompt, /替代文字使用实际返回的完整图名和日期/);
+  assert.match(prompt, /名称是登记信息，不代表已核验图像/);
 });
 
 test('verifies spectra from pixels and axes, never from a DSC filename or stored type alone', () => {
@@ -72,9 +72,11 @@ test('verifies spectra from pixels and axes, never from a DSC filename or stored
   assert.match(prompt, /登记为某类型（尚未核验图像）/);
   assert.match(prompt, /登记为DSC，但图片显示TGA\/DTG特征/);
   assert.match(prompt, /不能因发现冲突自行修改记录/);
-  assert.match(prompt, /DSC、TGA、FTIR只要各有可用图片，就必须各展示一张/);
-  assert.match(prompt, /不能用两张FTIR挤掉DSC/);
-  assert.match(prompt, /工具spectrumGallery已从全量匹配记录中按类型选好/);
+  assert.match(prompt, /用户要看某型号的谱图或任务需要分析图像时，查询传 includeImages=true/);
+  assert.match(prompt, /缺类型如实说明，不用其他类型补位/);
+  assert.match(prompt, /spectrumGallery从全量匹配记录中按DSC、TGA、FTIR各选一张/);
+  assert.match(prompt, /只跳过已经有目标标签的记录；已有其他标签也要追加/);
+  assert.match(prompt, /仅修改标题、标签、分类、备注等元数据时，只查询元数据/);
 });
 
 test('never advertises modules the platform does not have', () => {

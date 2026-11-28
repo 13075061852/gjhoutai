@@ -34,16 +34,12 @@ describe('AI answer output types', () => {
       for (const cell of row.slice(2)) expect(cell.classList.contains('ai-number')).toBe(true);
     }
   });
-  it('marks a long explanation column as a whole instead of per cell', () => {
-    const element = root('| 日期 | 型号 | 灰份 | 备注 |\n| --- | --- | --- | --- |\n| 2026/8/1 | 320G6-B3S | — | 该批次为本年度新客户首次送样，需复核三次取平均。 |\n| 2026/8/1 | 320G6-B9 | — | 正常 |');
-    const rows = [...element.querySelectorAll('tbody tr')].map((row) => [...row.children]);
-    expect(rows[0][0].classList.contains('ai-cell-long')).toBe(false);
-    expect(rows[0][3].classList.contains('ai-cell-long')).toBe(true);
-    expect(rows[1][3].classList.contains('ai-cell-long')).toBe(true);
-    expect(rows[1][1].classList.contains('ai-cell-long')).toBe(false);
-    const heads = [...element.querySelectorAll('thead th')];
-    expect(heads[3].classList.contains('ai-cell-long')).toBe(true);
-    expect(heads[1].classList.contains('ai-cell-long')).toBe(false);
+  it('lets reply CSS center report timestamps and file cards, even with Markdown column alignment', () => {
+    const markdown = '| 入库时间 | 文件 |\n| :--- | ---: |\n| 2026-11-24 04:44:41 | [报告.pdf](/gjhoutai/api/inspection-reports/abc/file) |';
+    const element = root(markdown);
+    expect(element.querySelector('td')?.textContent).toBe('2026-11-24 04:44:41');
+    expect(element.querySelector('td .ai-file-card')).not.toBeNull();
+    expect(element.querySelectorAll('th[style], td[style]')).toHaveLength(0);
   });
   it('provides a language header and copy control with exact escaped code content', () => {
     const element = root('```js\nconst html = "<b>hello</b>";\n```');

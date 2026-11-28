@@ -50,6 +50,51 @@ beforeEach(async () => {
 afterEach(async () => { app.aiAnalysis.cleanup(); await flush(); document.body.innerHTML = ''; });
 
 describe('single rewritten AI workspace', () => {
+  it('切换模型后下一条消息使用选中的模型，纯文本模型保留待发图片', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValue({ model: { ready: true, modelId: 'deepseek-flash', options: [
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', input: ['text', 'image'] },
+      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', input: ['text'] },
+    ] } });
+    await app.aiAnalysis.init();
+    await flush();
+    const model = element('aiAnalysisModel') as HTMLSelectElement;
+    const send = element('aiAnalysisSendBtn') as HTMLButtonElement;
+    await import('../components/custom-select');
+    app.customSelects.enhanceAll(element('aiAnalysisForm'));
+    expect(model.classList.contains('is-custom-select-native')).toBe(false);
+    expect(element('aiAnalysisForm').querySelector('.custom-select-trigger')).toBeNull();
+    expect(model.value).toBe('deepseek-flash');
+    expect(model.disabled).toBe(false);
+    model.value = 'deepseek-v4-pro';
+    model.dispatchEvent(new Event('change'));
+    await app.aiAnalysis.run('用 Pro 回答');
+    expect(api.start).toHaveBeenLastCalledWith('用 Pro 回答', expect.objectContaining({ modelId: 'deepseek-v4-pro' }));
+    app.aiAnalysis.draftPrompt('看这张图');
+    app.aiAnalysis.attach([new File(['image'], 'sample.png', { type: 'image/png' })]);
+    expect(send.disabled).toBe(true);
+    expect(element('aiAnalysisModelWarning').hidden).toBe(false);
+    expect(api.upload).not.toHaveBeenCalled();
+    model.value = 'deepseek-flash';
+    model.dispatchEvent(new Event('change'));
+    expect(send.disabled).toBe(false);
+    expect(element('aiAnalysisModelWarning').hidden).toBe(true);
+    send.click();
+    await flush();
+    expect(api.start).toHaveBeenLastCalledWith('看这张图', expect.objectContaining({ modelId: 'deepseek-flash' }));
+  });
+
+  it('旧版服务只有默认模型时显示易读名称', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValue({ model: { ready: true, modelId: 'deepseek-flash', name: 'deepseek-flash' } });
+    await app.aiAnalysis.init();
+    await flush();
+    const model = element('aiAnalysisModel') as HTMLSelectElement;
+    expect(model.options).toHaveLength(1);
+    expect(model.selectedOptions[0]?.textContent).toBe('DeepSeek V4.1 Flash');
+    expect(model.disabled).toBe(true);
+  });
+
   it('isolates browser history on account switches and does not import unowned old history', async () => {
     localStorage.setItem('gjh-ai-analysis-sessions-v1', JSON.stringify([{ id:'unowned',title:'旧账户私密',turns:[],updatedAt:1 }]));
     await app.aiAnalysis.run('账户A私密问题');
@@ -166,6 +211,41 @@ describe('single rewritten AI workspace', () => {
     expect(businessActions.submit).toHaveBeenCalledWith(proposal.id, proposal.threadId, 'commit');
     expect(businessActions.refresh).toHaveBeenCalledOnce();
     expect(element('aiAnalysisThread').textContent).toContain('已提交');
+  });
+
+  it('批量图谱标签修改只显示一张确认表，三个记录都可一次确认', async () => {
+    const id = '12345678-1234-1234-1234-123456789abc';
+    let proposal: any;
+    api.stream.mockImplementation(async (_id, emit) => {
+      emit({ type: 'tool_end', name: 'list_spectrum_records', isError: false, spectrumGallery: {
+        mode: 'one_per_type', scopeKey: '320', query: { keyword: '320' }, requestedTypes: ['DSC'],
+        entries: [{ id: 'dsc', title: '320 DSC', date: '', registeredType: 'DSC', imageUrl: '/gjhoutai/api/blob/spectrum/dsc' }],
+      } });
+      const changes = ['DSC A', 'FTIR B', 'TGA C'].map((name, index) => {
+        const before = { title: `320 ${name}`, tags: index === 1 ? ['PBT'] : [], note: '无关备注' };
+        return { id: `record-${index}`, before, after: { ...before, tags: [...before.tags, '320'] } };
+      });
+      proposal = { id, threadId: api.start.mock.calls.at(-1)![1].threadId, dataset: 'spectrum_records', operation: 'update', expiresAt: new Date(Date.now()+600_000).toISOString(), status: 'pending', changes };
+      emit({ type: 'tool_end', name: 'prepare_business_change', isError: false, proposal });
+      emit({ type: 'text', delta: '已准备好。\n\n| 图谱 | 标签 |\n| --- | --- |\n| 320 DSC | 320 |\n\n![DSC](/gjhoutai/api/blob/spectrum/dsc)' });
+      emit(done);
+    });
+    await app.aiAnalysis.run('把所有名称以320开头的图谱添加320标签');
+    const turn = document.querySelector('.is-assistant')!;
+    const card = turn.querySelector('.ai-business-change')!;
+    expect(turn.querySelector('img')).toBeNull();
+    expect(turn.querySelector<HTMLDetailsElement>('.ai-business-explanation')?.open).toBe(false);
+    expect(card.querySelectorAll('table')).toHaveLength(1);
+    expect([...card.querySelectorAll('th[scope="row"]')].map(cell => cell.textContent)).toEqual(['1. 320 DSC A', '2. 320 FTIR B', '3. 320 TGA C']);
+    expect(card.textContent).toContain('PBT、320');
+    expect(card.textContent).not.toContain('无关备注');
+    expect(businessActions.submit).not.toHaveBeenCalled();
+    const confirm = card.querySelector<HTMLButtonElement>('[data-business-action="commit"]')!;
+    expect(confirm.textContent).toBe('确认全部修改');
+    businessActions.submit.mockResolvedValueOnce({ proposal: { ...proposal, status: 'committed' } });
+    confirm.click();
+    await flush();
+    expect(businessActions.submit).toHaveBeenCalledExactlyOnceWith(id, proposal.threadId, 'commit');
   });
 
   it('项目启停必须点击独立确认按钮，失败不伪装成功', async () => {

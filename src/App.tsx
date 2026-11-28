@@ -2,23 +2,14 @@ import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, use
 import { Attention, ArrowRight, Brain, ChartHistogram, Flask, Key, Lock, PreviewClose, PreviewOpen, Shield, User } from '@icon-park/svg';
 import { LegacyShell } from './pages/LegacyShell';
 import { Button } from './components/ui/Button';
+import { mountAccountMenu } from './components/auth/mountAccountMenu';
 import { authClient, type AppUser } from './services/auth';
 import { hydrateCloudBackedLocalStorage } from './services/cloud-sync';
-import { normalizeSafeAvatarUrl } from './utils/avatarSecurity';
 import { mountIconParkAdapter } from './utils/iconParkAdapter';
 import './styles/pages/auth-home.css';
 
 const ASSET_BASE_URL = String(import.meta.env.BASE_URL || '/');
 const asset = (name: string): string => `${ASSET_BASE_URL}${name}`;
-
-const DEPARTMENT_LABELS: Record<AppUser['department'], string> = {
-  系统管理员: '系统管理员',
-  研发部: '研发部',
-  测试部: '测试部',
-  销售部: '销售部',
-  生产部: '生产部',
-  生产部主管: '生产部主管',
-};
 
 type AuthIconRenderer = (props: {
   size?: string | number;
@@ -401,149 +392,20 @@ function App() {
         return;
       }
       document.getElementById('shell')?.classList.remove('legacy-shell-booting');
-      const topActions = document.querySelector('.top-actions');
-      const topActionsHome = topActions?.parentElement ?? null;
-      const topActionsNextSibling = topActions?.nextSibling ?? null;
-      const sidebarMobileActions = document.querySelector('[data-sidebar-mobile-actions]');
-      // Tablet uses the compact rail, whose mobile action area is hidden.
-      // Only move the account actions into the navigation drawer on actual phones.
-      const mobileActionsQuery = window.matchMedia('(max-width: 720px)');
-      const placeTopActions = () => {
-        if (!topActions || !topActionsHome) return;
-        if (mobileActionsQuery.matches && sidebarMobileActions) {
-          sidebarMobileActions.append(topActions);
-          return;
-        }
-        topActionsHome.insertBefore(topActions, topActionsNextSibling);
-      };
-      placeTopActions();
-      mobileActionsQuery.addEventListener('change', placeTopActions);
-      cleanupTopActionsPlacement = () => {
-        mobileActionsQuery.removeEventListener('change', placeTopActions);
-        if (topActions && topActionsHome) {
-          topActionsHome.insertBefore(topActions, topActionsNextSibling);
-        }
-      };
-      const accountButton = topActions?.querySelector<HTMLButtonElement>('.icon-btn');
-      if (accountButton && topActions) {
-        const accountWrap = document.createElement('div');
-        accountWrap.className = 'top-auth-menu';
-        accountButton.replaceWith(accountWrap);
-        accountButton.className = 'top-auth-trigger';
-        accountButton.type = 'button';
-        accountButton.setAttribute('aria-haspopup', 'menu');
-        accountButton.setAttribute('aria-expanded', 'false');
-        accountButton.setAttribute('aria-label', '账户菜单');
-        const createAccountAvatar = (url: string | null) => {
-          const avatar = document.createElement('span');
-          avatar.className = 'top-auth-avatar';
-          avatar.setAttribute('aria-hidden', 'true');
-          const safeUrl = normalizeSafeAvatarUrl(url, window.location.href);
-          if (safeUrl) {
-            const image = document.createElement('img');
-            image.src = safeUrl;
-            image.alt = '';
-            avatar.append(image);
-          } else {
-            const icon = document.createElement('i');
-            icon.className = 'ti ti-user';
-            avatar.append(icon);
-          }
-          return avatar;
-        };
-        const renderAccountAvatar = (url: string | null) => {
-          const label = document.createElement('span');
-          label.className = 'top-auth-label';
-          label.textContent = '账户';
-          accountButton.replaceChildren(createAccountAvatar(url), label);
-        };
-        accountAvatarRendererRef.current = renderAccountAvatar;
-        renderAccountAvatar(avatarUrlRef.current);
-        const menu = document.createElement('div');
-        menu.className = 'top-auth-panel';
-        menu.setAttribute('role', 'menu');
-        menu.hidden = true;
-        const meta = document.createElement('div');
-        meta.className = 'top-auth-meta';
-        const username = document.createElement('strong');
-        username.textContent = user.username;
-        const department = document.createElement('span');
-        department.textContent = DEPARTMENT_LABELS[user.department];
-        meta.append(username, department);
-        menu.append(meta);
-        const avatarInput = document.createElement('input');
-        avatarInput.type = 'file';
-        avatarInput.accept = 'image/png,image/jpeg,image/webp';
-        avatarInput.hidden = true;
-        const avatarButton = document.createElement('button');
-        avatarButton.className = 'top-auth-menu-item';
-        avatarButton.type = 'button';
-        avatarButton.textContent = '添加头像';
-        avatarButton.addEventListener('click', () => avatarInput.click());
-        avatarInput.addEventListener('change', async () => {
-          const file = avatarInput.files?.[0];
-          if (!file) return;
-          avatarButton.disabled = true;
-          let ok = false;
-          try { ok = await authClient.uploadAvatar(file); }
-          catch { window.alert('头像上传失败，请检查网络和图片大小（最大 2MB）。'); }
-          finally { avatarButton.disabled = false; avatarInput.value = ''; }
-          if (!ok || disposed) return;
-          const previewUrl = URL.createObjectURL(file);
-          renderAccountAvatar(previewUrl);
-          setManagedAvatarUrl(previewUrl);
-        });
-        const resetAvatarButton = document.createElement('button');
-        resetAvatarButton.className = 'top-auth-menu-item';
-        resetAvatarButton.type = 'button';
-        resetAvatarButton.textContent = '恢复默认头像';
-        resetAvatarButton.addEventListener('click', async () => {
-          resetAvatarButton.disabled = true;
-          let ok = false;
-          try { ok = await authClient.clearAvatar(); }
-          catch { window.alert('恢复头像失败，请稍后重试。'); }
-          finally { resetAvatarButton.disabled = false; }
-          if (!ok || disposed) return;
-          renderAccountAvatar(null);
+      const accountMenu = mountAccountMenu({
+        user,
+        initialAvatarUrl: avatarUrlRef.current,
+        signal: events.signal,
+        isDisposed: () => disposed,
+        onAvatarChange: setManagedAvatarUrl,
+        onLoggedOut: () => {
+          setUser(null);
           setManagedAvatarUrl(null);
-        });
-        const logoutButton = document.createElement('button');
-        logoutButton.className = 'top-auth-menu-item';
-        logoutButton.type = 'button';
-        logoutButton.setAttribute('role', 'menuitem');
-        logoutButton.textContent = '退出登录';
-        logoutButton.addEventListener('click', async () => {
-          logoutButton.disabled = true;
-          try {
-            if (!await authClient.logout()) throw new Error('logout_failed');
-            setUser(null);
-            setManagedAvatarUrl(null);
-            // Reload to discard account-specific legacy module state and event closures.
-            window.location.reload();
-          } catch {
-            window.alert('退出失败，服务器尚未确认会话失效，请重试。');
-            logoutButton.disabled = false;
-          }
-        });
-        menu.append(avatarButton, resetAvatarButton, logoutButton, avatarInput);
-        accountButton.addEventListener('click', () => {
-          const nextOpen = menu.hidden;
-          menu.hidden = !nextOpen;
-          accountButton.setAttribute('aria-expanded', String(nextOpen));
-        });
-        document.addEventListener('click', (event) => {
-          if (!accountWrap.contains(event.target as Node)) {
-            menu.hidden = true;
-            accountButton.setAttribute('aria-expanded', 'false');
-          }
-        }, { signal: events.signal });
-        accountWrap.addEventListener('keydown', (event) => {
-          if (event.key !== 'Escape') return;
-          menu.hidden = true;
-          accountButton.setAttribute('aria-expanded', 'false');
-          accountButton.focus();
-        }, { signal: events.signal });
-        accountWrap.append(accountButton, menu);
+        },
+      });
+      if (accountMenu) {
+        accountAvatarRendererRef.current = accountMenu.renderAvatar;
+        cleanupTopActionsPlacement = accountMenu.cleanup;
       }
       if (disposed) {
         cleanup?.();

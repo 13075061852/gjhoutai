@@ -8,7 +8,6 @@ import './core/app-constants';
 import './core/utils';
 import './bootstrap/app-state';
 import './core/animation-manager';
-import './core/motion-effects';
 import './components/custom-select';
 import './components/search-box';
 import './components/confirm-dialog';
@@ -58,7 +57,7 @@ export function teardownLegacyApp(): void {
   bootPromise = null;
   resetLegacyPageFeatures();
   const App = getLegacyApp();
-  const modules: Array<LegacyLifecycleModule | LegacyAnimationApi | LegacyMotionEffectsApi | undefined> = [
+  const modules: Array<LegacyLifecycleModule | LegacyAnimationApi | undefined> = [
     App?.aiAnalysis,
     App?.config,
     App?.themeSettings,
@@ -69,7 +68,6 @@ export function teardownLegacyApp(): void {
     App?.navigation,
     App?.dialogConsentAnimation,
     App?.animations,
-    App?.motionEffects,
   ];
   modules.forEach((module) => {
     try {

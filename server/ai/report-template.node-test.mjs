@@ -31,6 +31,15 @@ test('real PDF/Word encoders accept the built-in template and reject mismatched 
   if(reportFont()) { const pdf=await encodeDocument({format:'pdf',template:'product-analysis',content},context);assert.equal(pdf.data.subarray(0,5).toString(),'%PDF-'); }
   else await assert.rejects(encodeDocument({format:'pdf',template:'product-analysis',content},context),/中文字体/);
   const word=await encodeDocument({format:'docx',template:'product-analysis',content},context);assert.equal(word.data.subarray(0,2).toString(),'PK');
+  const { default: JSZip } = await import('jszip');
+  const archive = await JSZip.loadAsync(word.data);
+  const xml = await archive.file('word/document.xml').async('string');
+  const cells = [...xml.matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)].map(match => match[1]);
+  assert.equal(cells.length,8);
+  for (const cell of cells) {
+    assert.match(cell, /<w:vAlign w:val="center"\s*\/>/);
+    assert.match(cell, /<w:jc w:val="center"\s*\/>/);
+  }
   await assert.rejects(encodeDocument({format:'xlsx',template:'product-analysis',content}),/仅支持/);
   await assert.rejects(encodeDocument({format:'pdf',template:'fake',content}),/仅支持/);
 });

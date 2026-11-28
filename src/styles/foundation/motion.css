@@ -168,8 +168,7 @@
 .spectrum-page.active > .spectrum-toolbar,
 .inspection-reports-page.active > .inspection-report-shell,
 .ai-config.active > .config-layout,
-.theme-settings-page.active > .theme-settings-shell,
-.biz-office-page.active > .biz-formula-table-panel {
+.theme-settings-page.active > .theme-settings-shell {
   animation: mo-fade-up var(--mo-dur-slow) var(--mo-ease-out) both;
 }
 
@@ -208,13 +207,12 @@
 /* Table rows and list cards respond without shifting the layout. */
 @media (hover: hover) {
   .ui-table tbody tr,
-  .analysis-table tbody tr,
-  .biz-formula-table tbody tr,
-  .biz-office-record-card,
-  .inspection-report-card,
-  .spectrum-card,
-  .theme-card,
-  .font-card {
+.analysis-table tbody tr,
+.biz-office-record-card,
+.inspection-report-card,
+.spectrum-card,
+.theme-card,
+.font-card {
     transition: background-color var(--mo-dur-fast) var(--mo-ease-standard),
                 border-color var(--mo-dur-fast) var(--mo-ease-standard),
                 box-shadow var(--mo-dur-fast) var(--mo-ease-standard),

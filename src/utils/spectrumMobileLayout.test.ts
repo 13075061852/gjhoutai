@@ -52,7 +52,7 @@ describe('spectrum phone layout', () => {
     cleanup();
   });
 
-  it('moves all four actions below tags and preserves listeners, order and desktop positions', () => {
+  it('keeps all four actions in the gallery header and preserves listeners, order and desktop positions', () => {
     let onChange: (() => void) | undefined;
     const mq = { matches: true, addEventListener: vi.fn((_event, fn) => { onChange = fn; }), removeEventListener: vi.fn() };
     vi.stubGlobal('matchMedia', vi.fn(() => mq));
@@ -74,9 +74,9 @@ describe('spectrum phone layout', () => {
     const click = vi.fn(); edit.addEventListener('click', click);
     const cleanup = mountSpectrumMobileLayout(root);
     const checkMobile = () => {
-      expect(root.querySelector('.spectrum-toolbar-tags')?.nextElementSibling).toBe(controls);
+      expect(root.querySelector('.spectrum-gallery-head .spectrum-gallery-controls')).toBe(controls);
+      expect(root.querySelector('.spectrum-toolbar .spectrum-gallery-controls')).toBeNull();
       expect([...controls.querySelectorAll('button')].map(b => b.textContent)).toEqual(['放大', '清空', '删除', '编辑']);
-      expect(root.querySelector('.spectrum-gallery-head .spectrum-gallery-controls')).toBeNull();
       expect(root.querySelectorAll('.spectrum-selected-actions')).toHaveLength(1);
       expect(root.querySelectorAll('#spectrumToggleDetailBtn')).toHaveLength(1);
       expect(zoom.disabled).toBe(true);

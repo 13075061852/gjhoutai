@@ -21,6 +21,15 @@
 .ai-business-table.is-fields > tbody > tr > td { min-width: 112px; }
 .ai-business-table.is-fields > :is(thead, tbody) > tr > th:first-child { position: sticky; left: 0; z-index: 1; }
 .ai-business-table td.is-changed { background: var(--accent-soft, var(--surface-2)); font-weight: 600; }
+.ai-business-table-scroll.is-compact { max-height: min(40vh, 20rem); overflow: auto; }
+.is-compact > .ai-business-table { table-layout: fixed; }
+.is-compact > .ai-business-table > thead th { position: sticky; top: 0; z-index: 2; white-space: normal; }
+.is-compact > .ai-business-table > thead th:first-child { width: 40%; z-index: 3; }
+.is-compact > .ai-business-table > thead th:nth-child(2) { width: 16%; }
+.is-compact > .ai-business-table.is-fields > tbody > tr > th { width: auto; min-width: 0; }
+.is-compact > .ai-business-table.is-fields > tbody > tr > td { min-width: 0; }
+.is-compact > .ai-business-table :is(th, td) { min-width: 0; padding: 5px 9px; line-height: 1.4; }
+.ai-business-explanation > summary { width: fit-content; color: var(--muted); cursor: pointer; font-size: 12px; }
 .ai-business-table .ai-business-table { font-size: inherit; }
 .ai-business-nested { display: grid; gap: 10px; }
 .ai-business-subtitle { display: block; margin-bottom: 4px; color: var(--text-2); font-weight: 500; }
@@ -44,4 +53,5 @@
   .ai-business-change { padding: 10px; }
   .ai-business-change-head { gap: 4px 8px; }
   .ai-business-table :is(th, td) { padding: 7px; }
+  .is-compact > .ai-business-table :is(th, td) { padding: 5px; }
 }

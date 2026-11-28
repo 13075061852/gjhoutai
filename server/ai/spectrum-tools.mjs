@@ -26,10 +26,17 @@ const modelTokens = (value) => [...String(value || '').matchAll(/\d{3,}[-\s]?[a-
   .map(match => normalizeSpectrumKeyword(match[0])).filter(token => !/^\d+(?:dsc|tga|ftir)$/.test(token));
 
 /** Selection is deterministic and runs on ALL matches, not the first three rows. */
-export function buildSpectrumListing(records, params = {}, { question } = {}) {
+export function buildSpectrumListing(records, params = {}, { question, includeImages = true } = {}) {
   const targets = modelTokens(question);
   const belongsToQuestion = (record) => !targets.length || modelTokens(`${record.title} ${record.code}`).some(token => targets.includes(token));
   const matches = matchSpectrumRecords(records, params).filter(belongsToQuestion);
+  const limit = Math.max(1, Math.min(200, Math.floor(Number(params.limit) || 30)));
+  const visible = matches.slice(0, limit);
+  const summary = { total: records.length, matchedTotal: matches.length, returned: visible.length };
+  if (!includeImages) return { ...summary, records: visible.map(record => {
+    const { imageUrl, ...metadata } = spectrumRecordForModel(record);
+    return metadata;
+  }) };
   const requestedTypes = question === undefined ? (params.type ? [String(params.type).toUpperCase()] : SPECTRUM_DISPLAY_TYPES)
     : [...new Set((String(question).match(/DSC|TGA|FTIR/gi) || []).map(value => value.toUpperCase()))];
   const types = SPECTRUM_DISPLAY_TYPES.filter(type => !requestedTypes.length || requestedTypes.includes(type));
@@ -50,10 +57,8 @@ export function buildSpectrumListing(records, params = {}, { question } = {}) {
     mode: 'one_per_type', scopeKey: JSON.stringify({ ...Object.fromEntries(Object.entries(query).map(([key, value]) => [key, normalizeSpectrumKeyword(value)])), types }), query,
     entries, requestedTypes: types, missingTypes: types.filter(type => !entries.some(entry => entry.registeredType === type)),
   };
-  const limit = Math.max(1, Math.min(200, Math.floor(Number(params.limit) || 30)));
-  const visible = matches.slice(0, limit);
   return {
-    total: records.length, matchedTotal: matches.length, returned: visible.length,
+    ...summary,
     spectrumGallery: gallery,
     hint: 'spectrumGallery已按DSC/TGA/FTIR各选一张（存在可用图时），不受records截断影响；界面会自动展示，不能用第二张FTIR挤掉DSC。优先按entries的id读取图像核验；登记分类不是视觉结论，不能仅凭标题认定类型。',
     records: visible.map(spectrumRecordForModel),

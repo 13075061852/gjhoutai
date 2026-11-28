@@ -49,12 +49,17 @@ export async function renderProductPdf(report) {
     let stripe=0;
     const draw=(cells,header=false)=>{
       fontAt(size);
-      const height=Math.max(24,...cells.map((cell,index)=>doc.heightOfString(cell || ' ',{width:sizes[index]-16,lineGap:3})+14));
+      const textOptions=sizes.map(size=>({width:size-16,lineGap:3,align:'center'}));
+      const cellHeights=cells.map((cell,index)=>doc.heightOfString(cell || ' ',textOptions[index]));
+      const height=Math.max(24,Math.max(...cellHeights)+14);
       const y=doc.y;
       if(header)doc.rect(left,y,width,height).fill(BLUE);
       else doc.rect(left,y,width,height).fill(stripe++%2===0?PALE:'#FFFFFF');
       let x=left;
-      cells.forEach((cell,index)=>{fontAt(size,header?'#FFFFFF':INK).text(cell || ' ',x+8,y+7,{width:sizes[index]-16,lineGap:3});x+=sizes[index];});
+      cells.forEach((cell,index)=>{
+        fontAt(size,header?'#FFFFFF':INK).text(cell || ' ',x+8,y+(height-cellHeights[index])/2,textOptions[index]);
+        x+=sizes[index];
+      });
       doc.moveTo(left,y+height).lineTo(left+width,y+height).lineWidth(.5).strokeColor(LINE).stroke();doc.y=y+height;
     };
     const header=()=>{ensure(80);draw(columns,true);};
@@ -122,11 +127,18 @@ export async function renderProductPdf(report) {
   return result;
 }
 export async function renderProductDocx(report) {
-  const {Document,Packer,Paragraph,TextRun,Table,TableRow,TableCell,WidthType,HeadingLevel,Header,Footer,PageNumber,ImageRun}=await import('docx');
+  const {Document,Packer,Paragraph,TextRun,Table,TableRow,TableCell,WidthType,HeadingLevel,Header,Footer,PageNumber,ImageRun,AlignmentType,VerticalAlignTable}=await import('docx');
   const children=[];
   const p=(text,options={})=>new Paragraph({spacing:{after:140,line:320},...options,children:[new TextRun({text,font:'Microsoft YaHei',size:22,color:INK.slice(1)})]});
   const heading=(text)=>new Paragraph({text,heading:HeadingLevel.HEADING_1,keepNext:true,spacing:{before:280,after:180}});
-  const table=(columns,rows)=>new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[columns,...rows].map((row,index)=>new TableRow({tableHeader:index===0,children:row.map(text=>new TableCell({shading:{fill:index===0?BLUE.slice(1):'F5F7FB'},margins:{top:100,bottom:100,left:100,right:100},children:[new Paragraph({children:[new TextRun({text,font:'Microsoft YaHei',size:20,color:index===0?'FFFFFF':INK.slice(1),bold:index===0})]})]}))}))});
+  const table=(columns,rows)=>new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[columns,...rows].map((row,index)=>new TableRow({
+    tableHeader:index===0,
+    children:row.map(text=>new TableCell({
+      verticalAlign:VerticalAlignTable.CENTER,
+      shading:{fill:index===0?BLUE.slice(1):'F5F7FB'},margins:{top:100,bottom:100,left:100,right:100},
+      children:[new Paragraph({alignment:AlignmentType.CENTER,children:[new TextRun({text,font:'Microsoft YaHei',size:20,color:index===0?'FFFFFF':INK.slice(1),bold:index===0})]})],
+    })),
+  }))});
   children.push(new Paragraph({text:report.title,heading:HeadingLevel.TITLE}),p(report.sampleName || '产品分析报告'),p(`生成日期：${report.generatedDate}`));
   if(report.metadata.length)children.push(table(['样品与测试信息','已知内容'],report.metadata.map(item=>[item.label,item.value])));
   if(report.summary)children.push(heading('结论摘要'),p(report.summary));

@@ -1,4 +1,5 @@
-﻿import { ensureLegacyApp, ensurePublicApp, getPublicApp } from '../core/app-context';
+﻿import { ensureLegacyApp, ensurePublicApp } from '../core/app-context';
+import { escapeHtml } from '../../utils/html';
 
 (function () {
   const App = ensureLegacyApp();
@@ -7,17 +8,6 @@
   let openInstance = null;
   let nextId = 0;
   const optionDisabled = (option) => option.disabled || (option.parentElement?.tagName === 'OPTGROUP' && option.parentElement.disabled);
-
-  const escapeHtml = (value) => {
-    if (getPublicApp()?.utils?.escapeHtml) return getPublicApp().utils.escapeHtml(value);
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#039;',
-    }[char]));
-  };
 
   const getSelectedOption = (select) => select.options[select.selectedIndex] || select.options[0];
 

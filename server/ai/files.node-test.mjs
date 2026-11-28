@@ -28,7 +28,18 @@ test('document encoders produce real Office/PDF files and reject invalid schemas
     const { data } = await encodeDocument({ format,content });
     assert.equal(data.subarray(0,2).toString(),'PK');
     assert.ok(data.length > 1000);
+    if (format === 'xlsx') {
+      const { default: ExcelJS } = await import('exceljs');
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(data);
+      book.getWorksheet('数据').eachRow(row => row.eachCell(cell => {
+        assert.equal(cell.alignment.horizontal,'center');
+        assert.equal(cell.alignment.vertical,'middle');
+      }));
+    }
   }
+  const html = await encodeDocument({format:'html',content:'<!doctype html><html><head></head><body><table><tr><td>320</td></tr></table></body></html>'});
+  assert.match(html.data.toString(), /text-align:center!important;vertical-align:middle!important.*<\/head>/);
   const csv = await encodeDocument({ format:'csv',content:'型号,数值\n=HYPERLINK("x"),-1.25\n"@SUM(1)",3' });
   assert.match(csv.data.toString(), /'=HYPERLINK/);
   assert.match(csv.data.toString(), /"'@SUM\(1\)"/);

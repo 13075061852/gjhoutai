@@ -99,7 +99,6 @@ declare global {
   type LegacyUtils = {
     normalizeBaseUrl: (value?: string | null) => string;
     escapeHtml: (value: unknown) => string;
-    markdownLite: (value: unknown) => string;
     maskKey: (key: unknown) => string;
     readJson: <T>(key: string, fallback: T) => T;
     writeJson: (key: string, value: unknown) => boolean;
@@ -136,15 +135,6 @@ declare global {
     cleanup: () => void;
   };
 
-  type LegacyMotionEffectsApi = {
-    run: (element: HTMLElement | SVGElement | null | undefined, keyframes: Record<string, string | number | Array<string | number>>, options?: Record<string, unknown>) => unknown;
-    stop: (element: HTMLElement | SVGElement | null | undefined) => void;
-    enterFromRight: (element: HTMLElement | SVGElement | null | undefined, options?: Record<string, unknown>) => unknown;
-    exitToRight: (element: HTMLElement | SVGElement | null | undefined, options?: Record<string, unknown>) => unknown;
-    softSettle: (element: HTMLElement | SVGElement | null | undefined, options?: Record<string, unknown>) => unknown;
-    cleanup: () => void;
-  };
-
   interface LegacyAppNamespace extends Record<string, any> {
     currentUser?: {
       id: string;
@@ -164,7 +154,6 @@ declare global {
     dialogConsentAnimation?: LegacyLifecycleModule;
     confirmDialog?: Record<string, any>;
     inspectionReports?: LegacyLifecycleModule;
-    motionEffects?: LegacyMotionEffectsApi;
     navigation?: LegacyLifecycleModule;
     notify?: Record<string, any>;
     propertyAnalysis?: LegacyLifecycleModule;

@@ -34,7 +34,7 @@ describe('AI file preview',() => {
   });
   it('renders HTML in a no-script isolated frame with resource/network policy',async () => {
     root.innerHTML = renderAiFileCard({...file,name:'报告.html',type:'text/html'});
-    vi.mocked(fetch).mockResolvedValue(new Response('<h1>报告</h1><script>alert(1)</script><img src="https://evil.test/x"><form action="/api/delete"></form><meta http-equiv="refresh" content="0;url=https://evil.test">'));
+    vi.mocked(fetch).mockResolvedValue(new Response('<h1>报告</h1><table><tr><th>时间</th><td style="text-align: left !important; vertical-align: top">2026-11-24</td></tr></table><script>alert(1)</script><img src="https://evil.test/x"><form action="/api/delete"></form><meta http-equiv="refresh" content="0;url=https://evil.test">'));
     open(); await flush();
     const frame = dialog()?.querySelector('iframe');
     expect(frame?.getAttribute('sandbox')).toBe('');
@@ -42,6 +42,12 @@ describe('AI file preview',() => {
     expect(frame?.srcdoc).toContain('<h1>报告</h1>');
     expect(frame?.srcdoc).not.toContain('<script');
     expect(frame?.srcdoc).not.toContain('evil.test');
+    const cells = new DOMParser().parseFromString(frame!.srcdoc, 'text/html').querySelectorAll<HTMLElement>('th,td');
+    expect(cells).toHaveLength(2);
+    for (const cell of cells) {
+      expect(cell.style.textAlign).toBe('center');
+      expect(cell.style.verticalAlign).toBe('middle');
+    }
   });
   it('provides file information and a hex preview for arbitrary binary formats',async () => {
     root.innerHTML = renderAiFileCard({...file,name:'资料.unknown',type:'application/octet-stream'});

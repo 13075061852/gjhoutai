@@ -3,6 +3,14 @@ const TYPES: AiSpectrumType[] = ['DSC', 'TGA', 'FTIR'];
 const fold = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s\-‐‑‒–—_]+/g, '');
 const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+export function isSpectrumMetadataTask(question: string, hasSpectrumChange: boolean): boolean {
+  const visual = /(?:查看|看看|看一下|展示|显示|打开|发我|发给我|show|display).{0,20}(?:图片|图像|原图|谱图|图谱|曲线)|(?:分析|核验|识别|判读|对比|比较|analyse|analyze).{0,20}(?:图片|图像|原图|谱图|图谱|曲线|峰形)|(?:图谱|谱图).{0,12}(?:图片|原图|曲线|坐标轴|峰形)/iu;
+  if (visual.test(question)) return false;
+  return hasSpectrumChange || /图谱|谱图|spectrum/i.test(question)
+    && /标签|标题|名称|分类|备注|编号|tag|title/i.test(question)
+    && /加上|加个|加标签|打上|打标签|补充|追加|添加|修改|更改|改为|更新|调整|删除|移除|去掉|重命名|add|update|rename|remove/i.test(question);
+}
+
 /** Validate both streamed data and persisted history before it can become HTML. */
 export function parseSpectrumGallery(value: unknown): AiSpectrumGallery | null {
   if (!value || typeof value !== 'object') return null;

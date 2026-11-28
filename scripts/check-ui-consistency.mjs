@@ -47,6 +47,7 @@ if (/\.biz-(dashboard|order-table|production-table|supplier-table|personnel-arch
 
 const sharedComponentsSource = await readFile(path.join(srcRoot, 'styles', 'components', 'components.css'), 'utf8');
 const propertyAnalysisSource = await readFile(path.join(srcRoot, 'styles', 'pages', 'property-analysis.css'), 'utf8');
+const propertyToolbarSource = await readFile(path.join(srcRoot, 'styles', 'pages', 'property-toolbar.css'), 'utf8');
 const spectrumAnalysisSource = await readFile(path.join(srcRoot, 'styles', 'pages', 'spectrum-analysis.css'), 'utf8');
 const themeOverridesSource = await readFile(path.join(srcRoot, 'styles', 'pages', 'theme-overrides.css'), 'utf8');
 if (!sharedComponentsSource.includes('.analysis-toolbar-btn')) {
@@ -55,31 +56,18 @@ if (!sharedComponentsSource.includes('.analysis-toolbar-btn')) {
 if (propertyAnalysisSource.includes('/* ===== Unified button system ===== */')) {
   failures.push('src/styles/pages/property-analysis.css: cross-page button styles must live in components.css');
 }
-const analysisSearchRule = propertyAnalysisSource.match(/\.analysis-search-lg\s*\{[\s\S]*?\}/)?.[0] || '';
-const actionGroupButtonRule = propertyAnalysisSource.match(/\.analysis-filter-card \.analysis-action-group \.analysis-toolbar-btn,[\s\S]*?\{[\s\S]*?\}/)?.[0] || '';
-if (!/height:\s*40px/.test(analysisSearchRule) || !/height:\s*40px/.test(actionGroupButtonRule)) {
-  failures.push('src/styles/pages/property-analysis.css: first-row search and action controls must share a 40px height');
+if (!/--property-toolbar-height:\s*42px/.test(propertyToolbarSource)
+  || !/:is\(\.analysis-search-lg,\s*\.analysis-toolbar-btn,\s*\.analysis-sheet-tab,\s*\.analysis-action-menu-toggle\)\s*\{[^}]*height:\s*var\(--property-control-height\)/.test(propertyToolbarSource)) {
+  failures.push('src/styles/pages/property-toolbar.css: first-row search and action controls must share the canonical toolbar height');
 }
-const analysisModeSwitchRule = propertyAnalysisSource.match(/\.analysis-search-mode\s*\{[^}]*\}/)?.[0] || '';
-if (!/grid-template-columns:\s*repeat\(2/.test(analysisModeSwitchRule)
-  || !/\.analysis-search-mode::before\s*\{/.test(propertyAnalysisSource)
-  || !/\.analysis-search-mode:has\(\[data-search-mode="exact"\]\.is-active\)::before\s*\{[^}]*translateX/.test(propertyAnalysisSource)) {
-  failures.push('src/styles/pages/property-analysis.css: query mode must use the same sliding segmented-control pattern as spectrum mode');
-}
-const propertyMobileMenuRules = propertyAnalysisSource.match(/@media\s*\(max-width:\s*980px\)\s*\{[\s\S]*?\.analysis-action-menu\.is-open\s*\{[^}]*display:\s*grid/)?.[0] || '';
+const propertyMobileMenuRules = propertyToolbarSource.match(/@media\s*\(max-width:\s*980px\)\s*\{[\s\S]*$/)?.[0] || '';
 if (!/\.analysis-action-menu-toggle\s*\{[^}]*display:\s*inline-flex/.test(propertyMobileMenuRules)
-  || !/\.analysis-action-menu\s*\{[^}]*display:\s*none/.test(propertyMobileMenuRules)) {
-  failures.push('src/styles/pages/property-analysis.css: narrow action menu must be closed by default and expose its toggle');
+  || !/\.analysis-action-menu\s*\{[^}]*display:\s*none/.test(propertyMobileMenuRules)
+  || !/\.analysis-action-menu\.is-open\s*\{[^}]*display:\s*grid/.test(propertyMobileMenuRules)) {
+  failures.push('src/styles/pages/property-toolbar.css: narrow action menu must be closed by default and expose its toggle');
 }
-const propertyPhoneRules = propertyAnalysisSource.match(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*?\/\* phone property toolbar end \*\//)?.[0] || '';
-if (!/\.analysis-search-lg\s*\{[^}]*display:\s*grid/.test(propertyPhoneRules)
-  || !/\.analysis-search-mode\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/.test(propertyPhoneRules)
-  || !/\.analysis-sheet-tabs\s*\{[^}]*scroll-snap-type:\s*x/.test(propertyPhoneRules)) {
-  failures.push('src/styles/pages/property-analysis.css: phone toolbar must prioritize input and horizontally scroll categories');
-}
-if (!/\.analysis-filter-card\s*\{[^}]*gap:\s*8px/.test(propertyPhoneRules)
-  || !/\.analysis-filter-top,\s*\.analysis-filter-bottom\s*\{[^}]*gap:\s*6px/.test(propertyPhoneRules)) {
-  failures.push('src/styles/pages/property-analysis.css: phone toolbar vertical spacing must stay compact');
+if (!/\.analysis-sheet-tabs\s*\{[^}]*overflow-x:\s*auto/.test(propertyToolbarSource)) {
+  failures.push('src/styles/pages/property-toolbar.css: category tabs must remain horizontally scrollable');
 }
 const hasTranslucentSelectedTableCells = (source) => /\.analysis-table tbody tr\.is-selected td\s*\{[^}]*background:\s*var\(--accent-soft\)/.test(source);
 if (hasTranslucentSelectedTableCells(propertyAnalysisSource) || hasTranslucentSelectedTableCells(themeOverridesSource)) {

@@ -19,6 +19,9 @@ test('history survives reopen, isolates accounts, merges devices and prevents de
     store.close(); store = createHistoryStore(filename);
     assert.equal(store.list('a').length, 2);
     assert.equal(store.list('a')[0].title, 'new');
+    assert.equal(store.get('a', 'one')?.title, 'new');
+    assert.equal(store.get('b', 'two'), null);
+    assert.equal(store.get('a', '../bad'), null);
     assert.equal(store.list('b')[0].title, 'private B');
     store.save('a', { sessions: [item('one', 'old migration', 4)], migrate: true });
     assert.equal(store.list('a')[0].title, 'new');

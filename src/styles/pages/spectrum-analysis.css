@@ -344,8 +344,6 @@
       grid-template-columns:clamp(170px,14vw,240px) minmax(0,1fr) clamp(6px,.8vw,14px) clamp(250px,18vw,360px);
       grid-template-rows:minmax(0,1fr);
       gap:0;
-      transition:grid-template-columns .52s var(--ease);
-      will-change:grid-template-columns;
     }
     .spectrum-workbench.is-detail-collapsed{
       grid-template-columns:clamp(170px,14vw,240px) minmax(0,1fr) 0 0;
@@ -1131,7 +1129,16 @@
       height:100%;
       cursor:pointer;
       position:relative;
-      transition:all .18s ease;
+      transition:border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+    }
+    /* Offscreen cards skip layout and paint, so resizing the gallery (for example
+       when the detail panel is collapsed) no longer reflows every card. */
+    .spectrum-gallery .spectrum-card{
+      content-visibility:auto;
+      contain-intrinsic-size:auto 214px;
+    }
+    .spectrum-gallery.is-list .spectrum-card{
+      contain-intrinsic-size:auto 148px;
     }
     .spectrum-card:hover{
       border-color:var(--border-2);
@@ -1584,25 +1591,24 @@
       opacity:1;
       transform:translateX(0);
       transform-origin:right center;
-      transition:opacity .34s ease, transform .52s var(--ease), border-color .34s ease, padding .34s ease;
-      will-change:opacity, transform;
+      /* The panel column resizes instantly; only paint-level properties animate. */
+      transition:opacity .18s ease, transform .24s var(--ease);
     }
     .spectrum-detail-panel[hidden]{
       display:none !important;
     }
     .spectrum-detail-panel > *{
-      transition:opacity .28s ease .08s, transform .42s var(--ease) .04s;
-      will-change:opacity, transform;
+      transition:opacity .18s ease, transform .24s var(--ease);
     }
     .spectrum-workbench.is-detail-collapsed .spectrum-detail-panel{
       opacity:0;
-      transform:translateX(28px);
+      transform:translateX(16px);
       border-color:transparent;
       pointer-events:none;
     }
     .spectrum-workbench.is-detail-collapsed .spectrum-detail-panel > *{
       opacity:0;
-      transform:translateX(10px);
+      transform:translateX(8px);
       transition-delay:0s;
     }
     .spectrum-compact-detail-dialog{

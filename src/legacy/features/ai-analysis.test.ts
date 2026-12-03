@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { legacyMarkup } from '../legacyMarkup';
 
-const api = vi.hoisted(() => ({ start: vi.fn(), stream: vi.fn(), abort: vi.fn(), health: vi.fn(), upload: vi.fn(), history: vi.fn(), saveHistory: vi.fn(), submitProjectAction: vi.fn(), resolveAssetUrl: (url: string) => url, toolLabel: (name: string) => name === 'web_search' ? '联网搜索' : '读取数据概况' }));
+const api = vi.hoisted(() => ({ start: vi.fn(), getRun: vi.fn(), stream: vi.fn(), abort: vi.fn(), health: vi.fn(), upload: vi.fn(), history: vi.fn(), saveHistory: vi.fn(), submitProjectAction: vi.fn(), resolveAssetUrl: (url: string) => url, toolLabel: (name: string) => name === 'web_search' ? '联网搜索' : '读取数据概况' }));
 vi.mock('../../services/ai-analysis', () => ({ aiAnalysis: api }));
 const businessActions = vi.hoisted(() => ({ submit: vi.fn(), refresh: vi.fn() }));
 vi.mock('../../services/business-actions', () => ({ submitBusinessAction: businessActions.submit }));
@@ -705,9 +705,115 @@ describe('single rewritten AI workspace', () => {
     await app.aiAnalysis.run('问题');
     expect(element('aiAnalysisThread').textContent).toContain('服务端模型不可用');
     expect(document.querySelector('[data-state="error"]')).not.toBeNull();
+    expect(document.querySelector('[data-retry]')).not.toBeNull();
     expect((element('aiAnalysisSendBtn') as HTMLButtonElement).disabled).toBe(true);
     (element('aiAnalysisInput') as HTMLTextAreaElement).value = '重新提问';
     element('aiAnalysisInput').dispatchEvent(new Event('input', { bubbles: true }));
     expect((element('aiAnalysisSendBtn') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('supports retrying failed turns and regenerating completed turns without duplicating user messages', async () => {
+    api.start.mockRejectedValueOnce(new Error('临时网络失败'));
+    await app.aiAnalysis.run('需要重试的问题');
+    expect(document.querySelectorAll('.ai-analysis-turn.is-user')).toHaveLength(1);
+    (document.querySelector('[data-retry]') as HTMLButtonElement).click();
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(2);
+    expect(document.querySelectorAll('.ai-analysis-turn.is-user')).toHaveLength(1);
+    expect(element('aiAnalysisThread').textContent).toContain('服务端回答');
+    expect(document.querySelector('[data-regenerate]')).not.toBeNull();
+    (document.querySelector('[data-regenerate]') as HTMLButtonElement).click();
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(3);
+    expect(document.querySelectorAll('.ai-analysis-turn.is-user')).toHaveLength(1);
+  });
+
+  it('persists selected model, shows vision badge, and toggles web search preference', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValue({ model: { ready: true, modelId: 'deepseek-flash', options: [
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', input: ['text', 'image'] },
+      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', input: ['text'] },
+    ] } });
+    await app.aiAnalysis.init();
+    await flush();
+    const model = element('aiAnalysisModel') as HTMLSelectElement;
+    const badge = element('aiAnalysisVisionBadge');
+    const webToggle = element('aiAnalysisWebSearchToggle') as HTMLButtonElement;
+    expect(badge.hidden).toBe(false);
+    expect(badge.textContent).toContain('识图');
+    model.value = 'deepseek-v4-pro';
+    model.dispatchEvent(new Event('change'));
+    expect(badge.textContent).toContain('纯文本');
+    webToggle.click();
+    expect(webToggle.getAttribute('aria-pressed')).toBe('false');
+    await app.aiAnalysis.run('仅查内部数据');
+    expect(api.start).toHaveBeenLastCalledWith('仅查内部数据', expect.objectContaining({ modelId: 'deepseek-v4-pro', webSearch: false }));
+
+    app.aiAnalysis.cleanup();
+    await app.aiAnalysis.init();
+    await flush();
+    expect((element('aiAnalysisModel') as HTMLSelectElement).value).toBe('deepseek-v4-pro');
+    expect(element('aiAnalysisWebSearchToggle').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('renders collapsible thinking content and contextual follow-up chips', async () => {
+    api.stream.mockImplementation(async (_id, emit) => {
+      emit({ type: 'thinking', delta: '先查物性表确认批次', seq: 1, at: 1 });
+      emit({ type: 'tool_start', name: 'query_property_rows', toolCallId: 'p1', args: { model: '320G6' }, seq: 2, at: 1 });
+      emit({ type: 'tool_end', name: 'query_property_rows', toolCallId: 'p1', isError: false, result: 'OK', seq: 3, at: 1 });
+      emit({ type: 'text', delta: '已整理 320G6 的完整物性测试记录与批次对比结论。', seq: 4, at: 1 });
+      emit(done);
+    });
+    await app.aiAnalysis.run('查 320G6 物性');
+    const thinking = document.querySelector<HTMLDetailsElement>('.ai-analysis-thinking')!;
+    expect(thinking).not.toBeNull();
+    expect(thinking.open).toBe(false);
+    expect(thinking.textContent).toContain('先查物性表确认批次');
+    const chips = document.querySelectorAll<HTMLButtonElement>('[data-followup]');
+    expect(chips.length).toBeGreaterThanOrEqual(2);
+    chips[0].click();
+    expect((element('aiAnalysisInput') as HTMLTextAreaElement).value).toContain('图谱');
+  });
+
+  it('reconnects SSE from lastSeq when a streaming connection drops mid-run', async () => {
+    let calls = 0;
+    api.stream.mockImplementation(async (_id, emit, opts) => {
+      calls += 1;
+      if (calls === 1) {
+        emit({ type: 'text', delta: '前半段', seq: 4, at: 1 });
+        throw new TypeError('network reset');
+      }
+      expect(opts?.from).toBe(4);
+      emit({ type: 'text', delta: '后半段', seq: 5, at: 1 });
+      emit({ type: 'done', status: 'completed', seq: 6, at: 1 });
+    });
+    await app.aiAnalysis.run('长任务测试');
+    expect(calls).toBe(2);
+    expect(element('aiAnalysisThread').textContent).toContain('前半段后半段');
+    expect(document.querySelector('[data-state="done"]')).not.toBeNull();
+  });
+
+  it('supports searching and renaming history sessions', async () => {
+    await app.aiAnalysis.run('320G6 灰份波动分析');
+    element('aiAnalysisNewBtn').click();
+    await app.aiAnalysis.run('420G6 红外谱图核验');
+    element('aiAnalysisHistoryBtn').click();
+    await flush();
+
+    const search = element('aiAnalysisHistorySearch') as HTMLInputElement;
+    search.value = '灰份';
+    search.dispatchEvent(new Event('input'));
+    expect(document.querySelectorAll('[data-session]')).toHaveLength(1);
+    expect(element('aiAnalysisSessions').textContent).toContain('320G6');
+
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    expect(document.querySelectorAll('[data-session]')).toHaveLength(2);
+
+    (document.querySelector('[data-rename-session]') as HTMLButtonElement).click();
+    const renameInput = document.querySelector('[data-rename-input]') as HTMLInputElement;
+    renameInput.value = '已归档红外报告';
+    document.querySelector('[data-rename-form]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(element('aiAnalysisSessions').textContent).toContain('已归档红外报告');
   });
 });

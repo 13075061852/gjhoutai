@@ -15,6 +15,7 @@ export function createHistoryStore(filename) {
       PRIMARY KEY(user_id,id)
     );`);
   const list = db.prepare('SELECT payload FROM ai_history WHERE user_id=? AND deleted=0 ORDER BY updated_at DESC');
+  const getOne = db.prepare('SELECT payload FROM ai_history WHERE user_id=? AND id=? AND deleted=0');
   const upsert = db.prepare(`INSERT INTO ai_history(user_id,id,payload,updated_at) VALUES(?,?,?,?)
     ON CONFLICT(user_id,id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
     WHERE ai_history.deleted=0 AND excluded.updated_at>=ai_history.updated_at`);
@@ -24,6 +25,11 @@ export function createHistoryStore(filename) {
   const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
   return {
     list(userId) { return list.all(String(userId)).map(row => JSON.parse(row.payload)); },
+    get(userId, id) {
+      if (!validId(id)) return null;
+      const row = getOne.get(String(userId), id);
+      return row ? JSON.parse(row.payload) : null;
+    },
     save(userId, body) {
       if (!body || !Array.isArray(body.sessions) || body.sessions.length > 100 ||
         (body.deletedIds !== undefined && (!Array.isArray(body.deletedIds) || body.deletedIds.length > 100))) fail('历史记录格式无效');

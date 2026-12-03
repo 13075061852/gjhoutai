@@ -380,16 +380,12 @@
       }
       .analysis-table th:nth-child(1),
       .analysis-table td:nth-child(1){
-        width:82px;
         min-width:82px;
-        max-width:82px;
       }
       .analysis-table th:nth-child(2),
       .analysis-table td:nth-child(2){
-        left:82px;
-        width:92px;
+        left:var(--analysis-sticky-col1-width, 82px);
         min-width:92px;
-        max-width:92px;
       }
       .analysis-page{
         height:100%;

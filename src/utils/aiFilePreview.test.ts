@@ -76,4 +76,33 @@ describe('AI file preview',() => {
     expect(dialog()?.textContent).toContain('文件不存在');
     expect(dialog()?.querySelector('a[download]')).not.toBeNull(); expect(dialog()?.querySelector('[data-file-retry]')).not.toBeNull();
   });
+  it('preserves inline styles in static HTML preview and allows launching the interactive sandbox runner',async () => {
+    root.innerHTML = renderAiFileCard({...file,name:'贪吃蛇.html',type:'text/html'});
+    const html = '<!doctype html><html><head><title>贪吃蛇</title><style>body{background:#111}@import url("https://evil.test/x.css");.bg{background-image:url("https://evil.test/a.png")}</style></head><body><canvas id="c"></canvas><script>window.ok=1;</script></body></html>';
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(html)));
+    open(); await flush();
+    const staticFrame = dialog()?.querySelector('iframe');
+    expect(staticFrame?.getAttribute('sandbox')).toBe('');
+    expect(staticFrame?.srcdoc).toContain('background:#111');
+    expect(staticFrame?.srcdoc).not.toContain('evil.test');
+    expect(staticFrame?.srcdoc).not.toContain('<script');
+    const runSandbox = dialog()?.querySelector<HTMLButtonElement>('[data-file-run-sandbox]')!;
+    expect(runSandbox.hidden).toBe(false);
+    runSandbox.click();
+    const runner = document.querySelector<HTMLDialogElement>('dialog.ai-code-preview')!;
+    expect(runner).not.toBeNull();
+    expect(runner.open).toBe(true);
+    expect(runner.querySelector('iframe')?.getAttribute('sandbox')).toContain('allow-scripts');
+    expect(runner.querySelector('iframe')?.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(runner.querySelector('iframe')?.srcdoc).toContain('window.ok=1');
+    runner.querySelector<HTMLButtonElement>('[data-preview-close]')?.click();
+
+    // Direct Run button on the HTML file card launches the sandbox runner in one click.
+    root.querySelector<HTMLButtonElement>('[data-ai-file-run]')!.click();
+    await flush();
+    const directRunner = document.querySelector<HTMLDialogElement>('dialog.ai-code-preview')!;
+    expect(directRunner).not.toBeNull();
+    expect(directRunner.open).toBe(true);
+    directRunner.querySelector<HTMLButtonElement>('[data-preview-close]')?.click();
+  });
 });

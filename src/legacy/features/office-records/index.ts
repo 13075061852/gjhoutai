@@ -4,6 +4,7 @@ import { mountOfficeDetailsOverlay, toggleOfficeDetailsOrientation } from '../..
 import { addOfficeSortHandles, bindOfficeTableSort } from './office-table-sort';
 import '../../../styles/pages/office-records-base.css';
 import { getLegacyApp } from '../../core/app-context';
+import { openAiAnalysisWithPrompt } from '../../../utils/aiEntry';
 import { LOCAL_STORAGE_KEYS } from '../../../services/local-storage-keys';
 const officePageSizeOptions = [5, 10, 20, 50];
 const mutationControls = '[data-office-new], [data-office-edit], [data-office-delete], [data-office-save], [data-office-toggle-row-approval], [data-office-add-row], [data-office-remove-row], [data-office-add-column], [data-office-remove-column], [data-ash-new], [data-ash-edit], [data-ash-delete], [data-ash-save], [data-ash-add-row], [data-ash-remove-row]';
@@ -514,6 +515,7 @@ const renderOfficeDetails = () => {
           <header class="biz-office-details-head">
             <div><span class="biz-office-details-type">${esc(label)}</span><h2 id="officeDetailsTitle">${esc(title)}</h2></div>
             <div class="biz-office-details-actions">
+              <button type="button" data-office-details-ai aria-label="发送到 AI 分析"><i class="ti ti-brain" aria-hidden="true"></i> AI 分析</button>
               <button type="button" data-office-details-orientation aria-pressed="false" aria-label="横向查看详细数据">横向查看</button>
               <button type="button" data-office-details-close aria-label="关闭详细数据">关闭</button>
             </div>
@@ -1351,6 +1353,23 @@ if (officeRemoveRowButton && refs.businessPageContent.contains(officeRemoveRowBu
       const table = officeRemoveRowButton.closest('table');
       officeRemoveRowButton.closest('tr')?.remove();
       syncOfficeDetailTableControls(table);
+      return;
+    }
+const detailsAi = event.target.closest('[data-office-details-ai]');
+if (detailsAi) {
+      const isAsh = officeDetailsKind === 'ash';
+      const ashRecord = isAsh ? ashRecords.find((item) => item.id === officeDetailsId) : undefined;
+      const officeRecord = !isAsh ? officeRecords.find((item) => item.id === officeDetailsId) : undefined;
+      officeDetailsId = '';
+      render('office-records');
+      if (ashRecord) {
+        const prompt = `请分析灰份检测记录「${ashRecord.name || ashRecord.id}」（批号：${ashRecord.batch || '未填'}，日期：${ashRecord.date || '未填'}），核查各坩埚灰份含量波动情况，并关联查询同型号/批次的物性记录。`;
+        void openAiAnalysisWithPrompt(prompt);
+      } else if (officeRecord) {
+        const label = getOfficeRecordLabel(officeRecord.type);
+        const prompt = `请查询并分析${label}「${officeRecord.project || officeRecord.id}」（日期：${officeRecord.date || '未填'}${officeRecord.target ? `，目标：${officeRecord.target}` : ''}），汇总各配方/送样明细与客户认可状态，并提出后续跟进建议。`;
+        void openAiAnalysisWithPrompt(prompt);
+      }
       return;
     }
 const detailsOrientation = event.target.closest('[data-office-details-orientation]') as HTMLButtonElement | null;

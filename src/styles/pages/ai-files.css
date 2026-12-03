@@ -7,6 +7,10 @@
 .ai-file-card-meta { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .ai-file-card-actions { display: flex; gap: 6px; align-items: center; }
 .ai-file-card .ai-file-card-actions :is(button,a), .ai-file-preview-head :is(button,a), .ai-file-preview-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-2); font: 500 12px/1.5 var(--app-font-family); text-decoration: none; white-space: nowrap; cursor: pointer; }
+.ai-file-card .ai-file-card-actions button.is-run, .ai-file-preview-toolbar button.is-run { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); background: var(--accent-soft); color: var(--accent); }
+.ai-file-card .ai-file-card-actions button.is-run:hover, .ai-file-preview-toolbar button.is-run:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent); }
+.ai-file-preview-toolbar-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.ai-file-preview-toolbar button.is-run[hidden] { display: none; }
 .ai-file-card .ai-file-card-actions :is(button,a):hover, .ai-file-preview :is(button,a):hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .ai-file-card :is(button,a):focus-visible, .ai-file-preview :is(button,a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .ai-file-card [aria-busy="true"] { opacity: .6; cursor: progress; }

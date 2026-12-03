@@ -123,7 +123,7 @@ const parseFrame = (frame: string): AiRunEvent | null => {
 /** 发起一次分析运行，返回 runId；随后用 streamAiRun 订阅事件。 */
 export const startAiRun = async (
   prompt: string,
-  { threadId, signal, attachments, modelId }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }>; modelId?: string } = {},
+  { threadId, signal, attachments, modelId, webSearch }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }>; modelId?: string; webSearch?: boolean } = {},
 ): Promise<AiRunInfo> => {
   const response = await fetchWithTimeout(buildUrl('/api/ai/runs'), {
     method: 'POST',
@@ -133,6 +133,7 @@ export const startAiRun = async (
       prompt,
       ...(threadId ? { threadId } : {}),
       ...(modelId ? { modelId } : {}),
+      ...(webSearch === false ? { webSearch: false } : {}),
       ...(attachments?.length ? { attachments: attachments.map((item) => ({ id: item.id })) } : {}),
     }),
     signal,
@@ -183,6 +184,19 @@ export const uploadAiAttachment = async (
   const payload = await response.json() as { attachment?: AiAttachment };
   if (!payload?.attachment?.id) throw new Error('服务端未返回附件标识。');
   return payload.attachment;
+};
+
+export const fetchAiRun = async (
+  runId: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<AiRunInfo | null> => {
+  const response = await fetchWithTimeout(buildUrl(`/api/ai/runs/${encodeURIComponent(runId)}`), {
+    credentials: 'include',
+    signal,
+  }, DEFAULT_FETCH_TIMEOUT_MS);
+  if (!response.ok) return null;
+  const payload = await response.json().catch(() => null) as { run?: AiRunInfo } | null;
+  return payload?.run ?? null;
 };
 
 export const abortAiRun = async (
@@ -280,6 +294,7 @@ export const aiAnalysis = {
   history: fetchAiHistory,
   saveHistory: saveAiHistory,
   start: startAiRun,
+  getRun: fetchAiRun,
   submitProjectAction: submitAiProjectAction,
   abort: abortAiRun,
   stream: streamAiRun,

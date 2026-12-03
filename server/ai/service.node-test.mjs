@@ -316,3 +316,32 @@ test('同会话切换模型后使用新模型并保留上下文，未配置的�
   assert.deepEqual(modelRequests.slice(firstRequest).map(request => request.model), ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-flash']);
   assert.match(JSON.stringify(modelRequests[firstRequest + 1].messages), /记住上下文标记/);
 });
+
+test('冷启动历史会话自动注入云端历史摘要，关闭联网搜索时不暴露 web_search 工具', { timeout: 30_000 }, async () => {
+  const headers = { cookie: `gjh_session=${TOKEN}`, origin: 'http://127.0.0.1:5001', 'content-type': 'application/json' };
+  const threadId = 'cold-hydrated-thread';
+  const saved = {
+    id: threadId,
+    title: '历史延续测试',
+    updatedAt: Date.now(),
+    turns: [
+      { role: 'user', text: '上次我们查了 320G6-N11 的灰份是 29.8%' },
+      { role: 'assistant', text: '已记录 320G6-N11 灰份 29.8% 的测试结论。' },
+    ],
+  };
+  assert.equal((await fetch(`${BASE}/api/ai/history`, {
+    method: 'POST', headers, body: JSON.stringify({ ownerId: 'u1', sessions: [saved] }),
+  })).status, 200);
+
+  const reqStart = modelRequests.length;
+  providerResponses = [200];
+  const started = await json(await fetch(`${BASE}/api/ai/runs`, {
+    method: 'POST', headers, body: JSON.stringify({ prompt: '继续对比它的拉伸强度', threadId, webSearch: false }),
+  }));
+  assert.equal(started.status, 202);
+  const events = await fetch(`${BASE}/api/ai/runs/${started.body.run.id}/events`, { headers }).then(response => response.text());
+  assert.match(events, /"type":"done","status":"completed"/);
+  const sent = JSON.stringify(modelRequests[reqStart].messages);
+  assert.match(sent, /320G6-N11/);
+  assert.match(sent, /继续对比它的拉伸强度/);
+});

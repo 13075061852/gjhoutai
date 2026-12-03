@@ -2,6 +2,7 @@
 import '../../styles/pages/inspection-reports.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { mountInspectionReportPreview } from '../../utils/inspectionReportPreview';
+import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 
 (function () {
   'use strict';
@@ -266,6 +267,9 @@ import { mountInspectionReportPreview } from '../../utils/inspectionReportPrevie
             </div>
           </button>
           <div class="inspection-report-card-actions">
+            <button class="analysis-toolbar-btn inspection-report-ai" type="button" data-report-ai="${id}" title="发送到 AI 分析" aria-label="AI 分析报告：${title}">
+              <i class="ti ti-brain" aria-hidden="true"></i>
+            </button>
             <button class="analysis-toolbar-btn inspection-report-download" type="button" data-report-download="${id}" title="下载报告" aria-label="下载报告：${title}">
               <i class="ti ti-download" aria-hidden="true"></i>
             </button>
@@ -450,6 +454,20 @@ import { mountInspectionReportPreview } from '../../utils/inspectionReportPrevie
       refs.input.value = '';
     }, options);
     refs.list?.addEventListener('click', (event) => {
+      const aiButton = event.target.closest('[data-report-ai]');
+      if (aiButton) {
+        event.stopPropagation();
+        const id = aiButton.dataset.reportAi || '';
+        const item = state.reports.find((report) => report.id === id) || getActiveReport();
+        if (item) {
+          const title = getReportTitle(item);
+          const date = formatDate(item.created_at).split(' ')[0];
+          const meta = [item.category || '', date].filter(Boolean).join(' · ');
+          const prompt = `请查询检测报告「${title}」（${meta || '平台检测报告'}）的元信息与关联型号数据，检索同型号在平台中的物性打版记录与图谱资料并汇总分析。`;
+          void openAiAnalysisWithPrompt(prompt);
+        }
+        return;
+      }
       const deleteButton = event.target.closest('[data-report-delete]');
       if (deleteButton) {
         event.stopPropagation();

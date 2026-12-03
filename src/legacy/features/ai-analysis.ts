@@ -16,6 +16,7 @@ import { refreshBusinessData } from '../../utils/refreshBusinessData';
 import { patchAiChildren, patchAiTurn } from '../../utils/aiStreamDom';
 import { mountAiImagePreview } from '../../utils/aiImagePreview';
 import { mountAiFilePreview } from '../../utils/aiFilePreview';
+import { mountAiCodePreview } from '../../utils/aiCodePreview';
 import { parseAiFile, renderAiFileCard, type AiFile } from '../../utils/aiFiles';
 import '../../styles/pages/ai-files.css';
 import '../../styles/pages/ai-analysis.css';
@@ -29,8 +30,12 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   if (!App) return;
 
   let sessionsKey = ''; // Bound to the authenticated account on init; never import unowned v1 history.
+  let modelPrefKey = '';
+  let webSearchPrefKey = '';
+  let activeRunKey = '';
   const MAX_SESSIONS = 20;
   const PAINT_INTERVAL_MS = 110;
+  const MAX_RECONNECTS = 2;
 
   // 示例问题只使用页面真实存在的字段与页面：物性表（型号/批次/灰份/拉伸强度）、
   // 图谱库（FTIR/TGA/DSC、编号/分类/日期）、检测报告（标题/分类/时间/文件）、
@@ -48,6 +53,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   type Turn = {
     role: 'user' | 'assistant';
     text: string;
+    thinking?: string;
     attachments?: AiAttachment[];
     artifacts?: AiFile[];
     retiredBusinessChange?: boolean;
@@ -66,22 +72,30 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     finishedAt?: number;
   };
   type Session = { id: string; title: string; turns: Turn[]; updatedAt: number };
+  type RunningTask = { runId: string; sessionId: string; lastSeq: number; controller: AbortController };
+  type FollowupChip = { label: string; prompt: string; icon: string };
 
   let sessions: Session[] = [];
   let cloudHistory: AiCloudHistory<Session> | null = null;
   let historyReady: Promise<void> = Promise.resolve();
   let historyLoading = false;
   let historyStatus = '正在读取云端历史…';
+  let historyQuery = '';
   let activeId = '';
   let deleteCandidateId = '';
-  let running: { runId: string; controller: AbortController } | null = null;
+  let renamingId = '';
+  let running: RunningTask | null = null;
   let lastPaint = 0;
   let paintTimer = 0;
   let bindings: AbortController | null = null;
   let modelOptions: AiModelOption[] = [];
+  let defaultModelInput: string[] = [];
+  let webSearchEnabled = true;
   let unmountImagePreview: (() => void) | null = null;
   let unmountFilePreview: (() => void) | null = null;
+  let unmountCodePreview: (() => void) | null = null;
   let refs: Record<string, any> = {};
+  const copyResetState = new WeakMap<HTMLButtonElement, { html: string; label: string; timer: number }>();
 
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const escapeHtml = (value: unknown) => App.utils?.escapeHtml?.(value) ?? String(value ?? '');
@@ -103,7 +117,49 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     return parts.join(' · ');
   };
 
+  const buildSessionTitle = (prompt: string, attachments: AiAttachment[] = []) => {
+    const clean = String(prompt || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return (attachments[0]?.name || '附件分析').slice(0, 28);
+    const stripped = clean.replace(/^(?:请帮我|帮我|请问|请|我想|查一下|找一下|看一下|看看)\s*/u, '').trim();
+    const candidate = stripped.length >= 2 ? stripped : clean;
+    return candidate.length > 28 ? `${candidate.slice(0, 27)}…` : candidate;
+  };
+
   const activeSession = () => sessions.find((item) => item.id === activeId) || null;
+
+  const isAiPageActive = () => Boolean(document.querySelector('.ai-analysis-page.active'));
+
+  const syncRunningNavBadge = (active: boolean) => {
+    const navBtn = document.querySelector<HTMLElement>('.sidebar .nav-item[data-page="ai-analysis"]');
+    if (!navBtn) return;
+    if (active) navBtn.dataset.aiRunning = '1';
+    else delete navBtn.dataset.aiRunning;
+  };
+
+  const saveActiveRunSnapshot = (task: RunningTask | null) => {
+    if (!activeRunKey) return;
+    try {
+      if (!task || !task.runId) sessionStorage.removeItem(activeRunKey);
+      else sessionStorage.setItem(activeRunKey, JSON.stringify({ runId: task.runId, sessionId: task.sessionId, lastSeq: task.lastSeq, updatedAt: Date.now() }));
+    } catch { /* sessionStorage unavailable */ }
+  };
+
+  const readActiveRunSnapshot = (): { runId: string; sessionId: string; lastSeq: number; updatedAt: number } | null => {
+    if (!activeRunKey) return null;
+    try {
+      const raw = sessionStorage.getItem(activeRunKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.runId || !parsed?.sessionId) return null;
+      if (Date.now() - Number(parsed.updatedAt || 0) > 15 * 60_000) {
+        sessionStorage.removeItem(activeRunKey);
+        return null;
+      }
+      return { runId: String(parsed.runId), sessionId: String(parsed.sessionId), lastSeq: Math.max(0, Number(parsed.lastSeq) || 0), updatedAt: Number(parsed.updatedAt) || 0 };
+    } catch {
+      return null;
+    }
+  };
 
   const loadSessions = (cloud?: unknown) => {
     try {
@@ -122,6 +178,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
             .map((turn: any) => ({
               role: turn.role,
               text: String(turn.text || ''),
+              thinking: turn.thinking ? String(turn.thinking) : '',
               attachments: Array.isArray(turn.attachments) ? turn.attachments : [],
               artifacts: Array.isArray(turn.artifacts) ? turn.artifacts.map(parseAiFile).filter(Boolean).slice(-8) : [],
               plan: turn.plan ? String(turn.plan) : '',
@@ -167,6 +224,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       historyBtn: el('aiAnalysisHistoryBtn'),
       history: el('aiAnalysisHistory') as HTMLDialogElement | null,
       historyClose: el('aiAnalysisHistoryClose'),
+      historySearch: el<HTMLInputElement>('aiAnalysisHistorySearch'),
       samples: el('aiAnalysisSamples'),
       thread: el('aiAnalysisThread'),
       empty: el('aiAnalysisEmpty'),
@@ -175,6 +233,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       attachments: el('aiAnalysisAttachments'),
       attachBtn: el('aiAnalysisAttachBtn') as HTMLButtonElement | null,
       fileInput: el('aiAnalysisFileInput') as HTMLInputElement | null,
+      webSearchToggle: el<HTMLButtonElement>('aiAnalysisWebSearchToggle'),
+      visionBadge: el('aiAnalysisVisionBadge'),
       sendBtn: el('aiAnalysisSendBtn') as HTMLButtonElement | null,
       model: el<HTMLSelectElement>('aiAnalysisModel'),
       modelWarning: el('aiAnalysisModelWarning'),
@@ -184,9 +244,11 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
 
   const MAX_ATTACHMENTS = 4;
   const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
-  type PendingAttachment = { file: File; preview: string };
+  type PendingAttachment = { file: File; preview: string; status?: 'idle' | 'uploading' | 'done' | 'error' };
   let pendingAttachments: PendingAttachment[] = [];
   let uploading = false;
+  let uploadDoneCount = 0;
+  let uploadTotalCount = 0;
   let attachmentError = '';
 
   const formatBytes = (bytes: number) => {
@@ -279,6 +341,55 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     return { control, panel };
   };
 
+  const renderThinking = (turn: Turn, executing: boolean) => {
+    const content = turn.thinking?.trim();
+    if (!content) return '';
+    const active = turn.state === 'streaming' && !turn.text && !executing;
+    return `<details class="ai-analysis-thinking" data-disclosure="thinking" data-thinking-active="${active}" ${active ? 'open' : ''}>
+      <summary><i class="ti ti-bulb" aria-hidden="true"></i><span>${active ? '正在深度思考…' : '已深度思考'}</span><i class="ti ti-chevron-right ai-analysis-thinking-chevron" aria-hidden="true"></i></summary>
+      <div class="ai-analysis-thinking-body">${escapeHtml(content)}</div>
+    </details>`;
+  };
+
+  const buildFollowups = (turn: Turn, isLastTurn: boolean): FollowupChip[] => {
+    if (!isLastTurn || running || turn.state !== 'done' || turn.text.trim().length < 20) return [];
+    if ((turn.businessProposals || []).some((item) => item.status === 'pending')) return [];
+    if ((turn.projectActions || []).some((item) => item.status === 'pending')) return [];
+    const names = new Set(turn.tools.map((tool) => tool.name));
+    if (names.has('query_property_rows') || names.has('query_sheet_rows')) {
+      return [
+        { label: '查看相关图谱', prompt: '基于以上型号，查询对应的 DSC、TGA、FTIR 图谱并展示。', icon: 'ti-chart-line' },
+        { label: '整理对比表格', prompt: '把上述查询结果整理成横向对比表格，标出差异最大的关键指标。', icon: 'ti-table' },
+        { label: '生成产品报告', prompt: '基于以上已查数据，使用内置产品分析参考模板生成 PDF 报告。', icon: 'ti-file-text' },
+      ];
+    }
+    if (names.has('list_spectrum_records') || names.has('read_spectrum_image')) {
+      return [
+        { label: '关联物性数据', prompt: '查询上述图谱对应型号的物性记录，结合谱图特征总结性能表现。', icon: 'ti-table-search' },
+        { label: '总结特征峰差异', prompt: '对照以上核验的图谱，总结主要特征峰/热转变温度与可能差异原因。', icon: 'ti-bulb' },
+      ];
+    }
+    if (names.has('list_ash_records') || names.has('list_office_records')) {
+      return [
+        { label: '分析数据波动', prompt: '统计以上记录的数值波动与异常项，给出复测或工艺关注建议。', icon: 'ti-chart-bar' },
+        { label: '导出 Excel 表格', prompt: '将以上已查询的记录整理并导出为 Excel（xlsx）文件。', icon: 'ti-file-spreadsheet' },
+      ];
+    }
+    if (names.has('list_inspection_reports')) {
+      return [
+        { label: '查对应物性记录', prompt: '查询以上检测报告对应型号在平台中的物性打版记录。', icon: 'ti-table-search' },
+        { label: '导出报告清单', prompt: '将以上检测报告按分类与时间整理并导出为 Excel（xlsx）文件。', icon: 'ti-file-spreadsheet' },
+      ];
+    }
+    if (turn.text.trim().length >= 120) {
+      return [
+        { label: '提炼核心要点', prompt: '把上述结论提炼成 3-5 条可直接发给同事的简明要点。', icon: 'ti-list-check' },
+        { label: '整理成对比表格', prompt: '把以上分析内容整理成结构化表格，方便横向对照。', icon: 'ti-table' },
+      ];
+    }
+    return [];
+  };
+
   const renderUserAttachment = (attachment: AiAttachment) => {
     const url = escapeHtml(aiAnalysis.resolveAssetUrl(attachment.url || ''));
     const name = escapeHtml(attachment.name || '附件');
@@ -288,7 +399,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     return renderAiFileCard(attachment, aiAnalysis.resolveAssetUrl);
   };
 
-  const renderTurn = (turn: Turn, index: number) => {
+  const renderTurn = (turn: Turn, index: number, allTurns: Turn[] = activeSession()?.turns || []) => {
     if (turn.role === 'user') {
       return `<article class="ai-analysis-turn is-user" data-turn="${index}">
         <div class="ai-analysis-bubble">${turn.attachments?.length ? `<div class="ai-analysis-message-attachments">${turn.attachments.map(renderUserAttachment).join('')}</div>` : ''}<div class="ai-analysis-text">${escapeHtml(turn.text).replace(/\n/g, '<br>')}</div></div>
@@ -297,9 +408,10 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const tools = renderTools(turn, index);
     const executing = turn.tools.some((tool) => tool.status === 'running');
     const stateText = turn.state === 'error' ? '未完成' : turn.state === 'stopped' ? '已停止'
-      : turn.state === 'streaming' ? turn.notice || (executing ? '' : turn.text ? '正在生成' : turn.tools.length ? '正在整理回答' : '正在处理') : '';
+      : turn.state === 'streaming' ? turn.notice || (executing ? '' : turn.text ? '正在生成' : turn.thinking ? '正在思考' : turn.tools.length ? '正在整理回答' : '正在处理') : '';
     const state = stateText ? `<span class="ai-analysis-state" role="status">${turn.state === 'streaming' ? '<span class="ai-status-dot" aria-hidden="true"></span>' : ''}${escapeHtml(stateText)}</span>` : '';
-    const question = activeSession()?.turns.slice(0, index).reverse().find(item => item.role === 'user')?.text || '';
+    const question = allTurns.slice(0, index).reverse().find(item => item.role === 'user')?.text || '';
+    const isLastTurn = index === allTurns.length - 1;
     const proposals = turn.businessProposals || [];
     const metadataTask = isSpectrumMetadataTask(question, proposals.some(proposal => proposal.dataset === 'spectrum_records'));
     const galleries = metadataTask ? [] : selectSpectrumGalleries(turn.spectrumGalleries || [], question);
@@ -312,7 +424,18 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const stats = [tokens ? `${Number(turn.usage?.totalTokens || 0).toLocaleString('zh-CN')} tokens` : '', ...metrics].filter(Boolean).join(' · ');
     const statsTitle = [tokens, '耗时为发送至结束；速率为最后一轮回答首段文字至结束的平均输出速度（含传输），非模型纯推理速度。'].filter(Boolean).join(' · ');
     const usage = stats && turn.state !== 'streaming' ? `<span class="ai-analysis-usage" title="${escapeHtml(statsTitle)}">${escapeHtml(stats)}</span>` : '';
-    const actions = turn.state !== 'streaming' && turn.text ? `<div class="ai-analysis-response-actions"><button class="ai-analysis-copy-answer" type="button" data-copy-answer="${index}" aria-label="复制回答"><i class="ti ti-copy" aria-hidden="true"></i><span>复制</span></button>${usage}</div>` : '';
+    const copyBtn = turn.text ? `<button class="ai-analysis-copy-answer" type="button" data-copy-answer="${index}" aria-label="复制回答"><i class="ti ti-copy" aria-hidden="true"></i><span>复制</span></button>` : '';
+    const retryBtn = (turn.state === 'error' || turn.state === 'stopped')
+      ? `<button class="ai-analysis-action-btn ai-analysis-retry-answer" type="button" data-retry="${index}" aria-label="重试本次分析"><i class="ti ti-refresh" aria-hidden="true"></i><span>重试</span></button>`
+      : (turn.state === 'done' && isLastTurn && turn.text
+        ? `<button class="ai-analysis-action-btn ai-analysis-regenerate-answer" type="button" data-regenerate="${index}" aria-label="重新生成回答"><i class="ti ti-refresh" aria-hidden="true"></i><span>重新生成</span></button>`
+        : '');
+    const showActions = turn.state !== 'streaming' && Boolean(copyBtn || retryBtn || usage);
+    const actions = showActions ? `<div class="ai-analysis-response-actions">${copyBtn}${retryBtn}${usage}</div>` : '';
+    const followups = buildFollowups(turn, isLastTurn);
+    const followupsHtml = followups.length
+      ? `<div class="ai-analysis-followups" aria-label="推荐追问">${followups.map((item) => `<button class="ai-analysis-followup-chip" type="button" data-followup="${escapeHtml(item.prompt)}"><i class="ti ${item.icon}" aria-hidden="true"></i><span>${escapeHtml(item.label)}</span></button>`).join('')}</div>`
+      : '';
     return `<article class="ai-analysis-turn is-assistant" data-turn="${index}" data-state="${turn.state}" aria-busy="${turn.state === 'streaming'}">
       <div class="ai-analysis-bubble">
         <div class="ai-analysis-head">
@@ -320,13 +443,14 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
           ${tools.control}
         </div>
         ${tools.panel}
+        ${renderThinking(turn, executing)}
         <div class="ai-analysis-text">${foldExplanation ? '' : body}</div>
         ${turn.artifacts?.length ? `<section class="ai-output-files" aria-label="生成的文件"><div class="ai-output-files-heading"><span>生成文件</span><span>${turn.artifacts.length} 个</span></div>${turn.artifacts.map(file => renderAiFileCard(file, aiAnalysis.resolveAssetUrl)).join('')}</section>` : ''}
         ${renderAiProjectActions(turn.projectActions || [], turn.state === 'streaming')}
         ${renderBusinessActions(proposals, turn.state === 'streaming')}
         ${foldExplanation && turn.state !== 'streaming' ? `<details class="ai-business-explanation"><summary>查看 AI 说明</summary><div class="ai-analysis-text">${body}</div></details>` : ''}
         ${turn.retiredBusinessChange ? '<p class="ai-analysis-state">历史业务变更卡片已失效，请重新准备。</p>' : ''}
-        ${error}${actions}
+        ${error}${actions}${followupsHtml}
       </div>
     </article>`;
   };
@@ -336,7 +460,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     if (!thread) return;
     const session = activeSession();
     const turns = session?.turns || [];
-    const html = turns.map(renderTurn).join('');
+    const html = turns.map((turn, index) => renderTurn(turn, index, turns)).join('');
     if (thread.dataset.renderedSession !== session?.id) {
       thread.innerHTML = html;
       thread.dataset.renderedSession = session?.id || '';
@@ -375,11 +499,11 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const thread = refs.thread as HTMLElement;
     const following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160;
     const disclosures = new Map([...node.querySelectorAll<HTMLDetailsElement>('details[data-disclosure]')].map((details) => [
-      details.dataset.disclosure, { open: details.open, executing: details.dataset.executing },
+      details.dataset.disclosure, { open: details.open, executing: details.dataset.executing, thinkingActive: details.dataset.thinkingActive },
     ]));
-    const scrollPositions = [...node.querySelectorAll<HTMLElement>('.markdown-table-wrap, .ai-code-block pre')].map((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
-    patchAiTurn(node, renderTurn(turn, index));
-    thread.querySelectorAll<HTMLElement>(`[data-turn="${index}"] .markdown-table-wrap, [data-turn="${index}"] .ai-code-block pre`).forEach((element, position) => {
+    const scrollPositions = [...node.querySelectorAll<HTMLElement>('.markdown-table-wrap, .ai-code-block pre, .ai-analysis-thinking-body')].map((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
+    patchAiTurn(node, renderTurn(turn, index, session.turns));
+    thread.querySelectorAll<HTMLElement>(`[data-turn="${index}"] .markdown-table-wrap, [data-turn="${index}"] .ai-code-block pre, [data-turn="${index}"] .ai-analysis-thinking-body`).forEach((element, position) => {
       element.scrollLeft = scrollPositions[position]?.left || 0;
       element.scrollTop = scrollPositions[position]?.top || 0;
     });
@@ -392,6 +516,10 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
         details.open = details.dataset.executing === 'true';
         return;
       }
+      if (details.dataset.disclosure === 'thinking' && previous.thinkingActive !== details.dataset.thinkingActive) {
+        details.open = details.dataset.thinkingActive === 'true';
+        return;
+      }
       details.open = previous.open;
     });
     const group = thread.querySelector<HTMLDetailsElement>(`[data-turn="${index}"] .ai-analysis-tools`);
@@ -402,17 +530,42 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   const renderSessions = () => {
     const list = refs.sessions as HTMLElement | null;
     if (!list) return;
-    const items = sessions.filter((session) => session.turns.length).sort((a, b) => b.updatedAt - a.updatedAt);
-    list.innerHTML = `<div class="ai-analysis-session-empty" role="status">${escapeHtml(historyStatus)}</div>` + (items.length
-      ? items.map((session) => `<div class="ai-analysis-session-row${session.id === activeId ? ' is-active' : ''}">
+    const query = historyQuery.trim().toLowerCase();
+    const allItems = sessions.filter((session) => session.turns.length).sort((a, b) => b.updatedAt - a.updatedAt);
+    const items = query
+      ? allItems.filter((session) => session.title.toLowerCase().includes(query)
+        || session.turns.some((turn) => turn.text.toLowerCase().includes(query)))
+      : allItems;
+    const statusBanner = `<div class="ai-analysis-session-empty" role="status">${escapeHtml(historyStatus)}</div>`;
+    if (!allItems.length) {
+      list.innerHTML = `${statusBanner}<div class="ai-analysis-session-empty">还没有分析记录。<br>发送问题后，会自动保存到云端。</div>`;
+      return;
+    }
+    if (!items.length) {
+      list.innerHTML = `${statusBanner}<div class="ai-analysis-session-empty">没有找到包含「${escapeHtml(historyQuery.trim())}」的历史分析。</div>`;
+      return;
+    }
+    list.innerHTML = statusBanner + items.map((session) => {
+      const roundCount = Math.max(1, session.turns.filter((turn) => turn.role === 'user').length);
+      if (renamingId === session.id) {
+        return `<div class="ai-analysis-session-row${session.id === activeId ? ' is-active' : ''}">
+          <form class="ai-analysis-session-rename-form" data-rename-form="${escapeHtml(session.id)}">
+            <input type="text" data-rename-input value="${escapeHtml(session.title)}" maxlength="60" aria-label="修改分析标题" />
+            <button class="is-primary" type="submit">保存</button>
+            <button type="button" data-cancel-session-rename>取消</button>
+          </form>
+        </div>`;
+      }
+      return `<div class="ai-analysis-session-row${session.id === activeId ? ' is-active' : ''}">
           <button class="ai-analysis-session" type="button" data-session="${escapeHtml(session.id)}"${running || historyLoading ? ' disabled' : ''}${session.id === activeId ? ' aria-current="true"' : ''}>
             <span class="ai-analysis-session-title">${escapeHtml(session.title)}</span>
-            <span class="ai-analysis-session-time">${formatTime(session.updatedAt)}</span>
+            <span class="ai-analysis-session-meta"><span class="ai-analysis-session-time">${formatTime(session.updatedAt)}</span><span>·</span><span>${roundCount} 轮</span></span>
           </button>
+          <button class="ai-analysis-session-rename" type="button" data-rename-session="${escapeHtml(session.id)}" aria-label="重命名分析：${escapeHtml(session.title)}" title="重命名"${running || historyLoading ? ' disabled' : ''}><i class="ti ti-pencil" aria-hidden="true"></i></button>
           <button class="ai-analysis-session-delete" type="button" data-delete-session="${escapeHtml(session.id)}" aria-label="删除分析：${escapeHtml(session.title)}" title="删除分析"${running || historyLoading ? ' disabled' : ''}><i class="ti ti-trash" aria-hidden="true"></i></button>
           ${deleteCandidateId === session.id ? `<div class="ai-analysis-delete-confirm" role="alert"><p>删除这条分析记录？<span>将从云端及其他设备的历史中删除，无法恢复。</span></p><div><button type="button" data-cancel-session-delete>取消</button><button class="is-danger" type="button" data-confirm-session-delete="${escapeHtml(session.id)}">删除</button></div></div>` : ''}
-        </div>`).join('')
-      : '<div class="ai-analysis-session-empty">还没有分析记录。<br>发送问题后，会自动保存到云端。</div>');
+        </div>`;
+    }).join('');
   };
 
   const renderSamples = () => {
@@ -425,12 +578,49 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     </button>`).join('');
   };
 
+  const getSelectedModelInput = () => {
+    const selected = modelOptions.find((model) => model.id === refs.model?.value);
+    if (selected?.input?.length) return selected.input;
+    return defaultModelInput;
+  };
+
+  const updateVisionBadge = () => {
+    const badge = refs.visionBadge as HTMLElement | null;
+    if (!badge) return;
+    const input = getSelectedModelInput();
+    if (!input.length) {
+      badge.hidden = true;
+      return;
+    }
+    const supportsImage = input.includes('image');
+    badge.hidden = false;
+    badge.classList.toggle('is-vision', supportsImage);
+    badge.title = supportsImage ? '当前模型支持识别图片与谱图' : '当前模型仅支持纯文本，不支持图片输入';
+    badge.innerHTML = supportsImage
+      ? '<i class="ti ti-photo" aria-hidden="true"></i><span>识图</span>'
+      : '<span>纯文本</span>';
+  };
+
+  const updateWebSearchToggle = () => {
+    const button = refs.webSearchToggle as HTMLButtonElement | null;
+    if (!button) return;
+    button.classList.toggle('is-active', webSearchEnabled);
+    button.setAttribute('aria-pressed', String(webSearchEnabled));
+    button.title = webSearchEnabled ? '已开启联网搜索，点击可关闭' : '已关闭联网搜索，仅查平台内部数据';
+  };
+
+  const hasModelImageConflict = () => {
+    const selected = modelOptions.find(model => model.id === refs.model?.value);
+    return Boolean(selected && !selected.input.includes('image') && pendingAttachments.some(({ file }) => file.type.startsWith('image/')));
+  };
+
   const setComposerState = () => {
     const busy = Boolean(running) || historyLoading;
     const hasDraft = Boolean(refs.input?.value.trim() || pendingAttachments.length);
     const imageConflict = hasModelImageConflict();
     if (refs.sendBtn) (refs.sendBtn as HTMLButtonElement).disabled = busy || uploading || !hasDraft || imageConflict;
     if (refs.model) refs.model.disabled = busy || uploading || modelOptions.length < 2;
+    if (refs.webSearchToggle) refs.webSearchToggle.disabled = busy || uploading;
     if (refs.modelWarning) refs.modelWarning.hidden = !imageConflict;
     refs.form?.setAttribute('aria-busy', String(busy || uploading));
     if (refs.stopBtn) (refs.stopBtn as HTMLButtonElement).hidden = !running;
@@ -439,11 +629,9 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     refs.sessions?.querySelectorAll('button').forEach((button: HTMLButtonElement) => { button.disabled = busy; });
     if (refs.shell) refs.shell.classList.toggle('is-busy', busy);
     if (refs.shell) refs.shell.classList.toggle('is-uploading', uploading);
-  };
-
-  const hasModelImageConflict = () => {
-    const selected = modelOptions.find(model => model.id === refs.model?.value);
-    return Boolean(selected && !selected.input.includes('image') && pendingAttachments.some(({ file }) => file.type.startsWith('image/')));
+    updateVisionBadge();
+    updateWebSearchToggle();
+    syncRunningNavBadge(Boolean(running));
   };
 
   const loadModelOptions = async (signal: AbortSignal) => {
@@ -451,12 +639,14 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     if (!select) return;
     const option = (label: string, value: string) => Object.assign(document.createElement('option'), { textContent: label, value });
     modelOptions = [];
+    defaultModelInput = [];
     select.replaceChildren(option('默认模型', ''));
     setComposerState();
     const result = await aiAnalysis.health(signal).catch(() => null);
     if (signal.aborted || !result?.model.ready) return;
     const { model } = result;
     modelOptions = model.options || [];
+    defaultModelInput = Array.isArray(model.input) ? model.input : [];
     const displayName = (id: string, name?: string) => {
       if (name && name !== id) return name;
       if (id === 'deepseek-flash') return 'DeepSeek V4.1 Flash';
@@ -465,7 +655,11 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     };
     const choices = modelOptions.map(item => option(displayName(item.id, item.name), item.id));
     select.replaceChildren(...(choices.length ? choices : [option(displayName(model.modelId, model.name), '')]));
-    select.value = modelOptions.some(item => item.id === model.modelId) ? model.modelId : modelOptions[0]?.id || '';
+    let savedModel = '';
+    try { savedModel = modelPrefKey ? (localStorage.getItem(modelPrefKey) || '') : ''; } catch { /* ignore */ }
+    select.value = modelOptions.some(item => item.id === savedModel) ? savedModel
+      : modelOptions.some(item => item.id === model.modelId) ? model.modelId
+      : modelOptions[0]?.id || '';
     setComposerState();
   };
 
@@ -486,12 +680,24 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     return session;
   };
 
-  const applyEvent = (session: Session, turn: Turn, event: AiRunEvent) => {
+  const applyEvent = (session: Session, turn: Turn, event: AiRunEvent, task?: RunningTask) => {
+    if (task && typeof event.seq === 'number' && event.seq > task.lastSeq) {
+      task.lastSeq = event.seq;
+      saveActiveRunSnapshot(task);
+    }
+    const isVisible = activeId === session.id;
     switch (event.type) {
       case 'text':
         if (event.delta && !turn.firstTextAt) turn.firstTextAt = Date.now();
         turn.text += event.delta || '';
-        paintStreaming();
+        turn.notice = '';
+        if (isVisible) paintStreaming();
+        return true;
+      case 'thinking':
+        if (event.delta) {
+          turn.thinking = (turn.thinking || '') + event.delta;
+          if (isVisible) paintStreaming();
+        }
         return true;
       case 'tool_start':
         turn.firstTextAt = undefined;
@@ -502,7 +708,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
         }
         turn.notice = '';
         turn.tools.push({ id: event.toolCallId, name: event.name, status: 'running', args: event.args ?? undefined });
-        paintStreaming(true);
+        if (isVisible) paintStreaming(true);
         return true;
       case 'tool_end': {
         const step = [...turn.tools].reverse().find((item) => item.status === 'running' && (event.toolCallId && item.id ? item.id === event.toolCallId : item.name === event.name));
@@ -530,18 +736,18 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
           const proposal = parseBusinessProposal(event.proposal);
           if (proposal && proposal.threadId === session.id) turn.businessProposals = [...(turn.businessProposals || []).filter(item => item.id !== proposal.id), proposal];
         }
-        paintStreaming(true);
+        if (isVisible) paintStreaming(true);
         return true;
       }
       case 'usage':
         turn.usage = event.usage;
-        paintStreaming(true);
+        if (isVisible) paintStreaming(true);
         return true;
       case 'status':
         turn.notice = event.status === 'retrying' ? `正在重试 · 第 ${event.attempt || 1} 次`
           : event.status === 'compacting' ? '正在整理上下文' : event.status === 'timeout' ? '任务超时，正在停止'
           : event.status === 'attachments' ? `已读取 ${event.files || 0} 个附件${event.images ? `（含 ${event.images} 张图片）` : ''}` : '';
-        paintStreaming(true);
+        if (isVisible) paintStreaming(true);
         return true;
       case 'done':
         turn.finishedAt = Date.now();
@@ -555,10 +761,50 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
         session.updatedAt = Date.now();
         persistSessions();
         renderSessions();
-        paintStreaming(true);
+        if (isVisible) paintStreaming(true);
+        if (!isAiPageActive()) {
+          if (event.status === 'completed') App.notify?.success?.('AI 分析已完成，可切换至「AI 分析」查看结果。', { key: 'ai-bg-done' });
+          else if (event.status === 'failed') App.notify?.error?.('AI 分析未完成，请返回查看详情。', { key: 'ai-bg-error' });
+        }
         return true;
       default:
         return false;
+    }
+  };
+
+  const isNonRetryableStreamError = (error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error || '');
+    return /登录状态已失效|不存在或已过期|401|404/.test(message);
+  };
+
+  const streamWithReconnect = async (session: Session, turn: Turn, task: RunningTask) => {
+    let attempts = 0;
+    for (;;) {
+      const seqBefore = task.lastSeq;
+      try {
+        await aiAnalysis.stream(task.runId, (event) => {
+          if (running === task) applyEvent(session, turn, event, task);
+        }, { signal: task.controller.signal, ...(task.lastSeq > 0 ? { from: task.lastSeq } : {}) });
+        if (turn.state !== 'streaming') return;
+        // Stream reached EOF without done: retry only if events were already flowing.
+        if (task.controller.signal.aborted || running !== task || task.lastSeq === 0 || attempts >= MAX_RECONNECTS) {
+          throw new Error('连接已中断，分析未完整结束，请重试。');
+        }
+      } catch (error) {
+        if (task.controller.signal.aborted || running !== task || isNonRetryableStreamError(error) || task.lastSeq === 0 || attempts >= MAX_RECONNECTS) {
+          throw error;
+        }
+      }
+      attempts = task.lastSeq > seqBefore ? 1 : attempts + 1;
+      turn.notice = `连接波动，正在续传（${attempts}/${MAX_RECONNECTS}）…`;
+      if (activeId === session.id) paintStreaming(true);
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(resolve, 600 * attempts);
+        task.controller.signal.addEventListener('abort', () => {
+          window.clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
     }
   };
 
@@ -571,12 +817,12 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     if ((!prompt && !attachments.length) || running) return;
 
     const controller = new AbortController();
-    const task = { runId: '', controller };
+    const task: RunningTask = { runId: '', sessionId: session.id, lastSeq: 0, controller };
     running = task;
     session.turns.push({ role: 'user', text: prompt || '（仅附件）', attachments, tools: [], state: 'done' });
-    const turn: Turn = { role: 'assistant', text: '', tools: [], state: 'streaming', usage: null, startedAt: Date.now() };
+    const turn: Turn = { role: 'assistant', text: '', thinking: '', tools: [], state: 'streaming', usage: null, startedAt: Date.now() };
     session.turns.push(turn);
-    if (session.turns.filter((item) => item.role === 'user').length === 1) session.title = (prompt || attachments[0]?.name || '附件分析').slice(0, 24);
+    if (session.turns.filter((item) => item.role === 'user').length === 1) session.title = buildSessionTitle(prompt, attachments);
     session.updatedAt = Date.now();
     renderThread();
     renderSessions();
@@ -586,17 +832,20 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     try {
       // Always collect the run ID, even if Stop was pressed while POST was pending,
       // so a just-created server run cannot be orphaned by cancelling its response.
-      const run = await aiAnalysis.start(prompt || '请看附件内容。', { threadId: session.id, attachments, ...(modelId ? { modelId } : {}) });
+      const run = await aiAnalysis.start(prompt || '请看附件内容。', {
+        threadId: session.id,
+        attachments,
+        ...(modelId ? { modelId } : {}),
+        ...(webSearchEnabled ? {} : { webSearch: false }),
+      });
       task.runId = run.id;
+      saveActiveRunSnapshot(task);
       if (controller.signal.aborted || running !== task) {
         void aiAnalysis.abort(run.id).catch(() => {});
         controller.signal.throwIfAborted();
         return;
       }
-      await aiAnalysis.stream(run.id, (event) => {
-        if (running === task) applyEvent(session, turn, event);
-      }, { signal: controller.signal });
-      if (turn.state === 'streaming') throw new Error('连接已中断，分析未完整结束，请重试。');
+      await streamWithReconnect(session, turn, task);
     } catch (error) {
       const aborted = controller.signal.aborted;
       turn.finishedAt = Date.now();
@@ -604,14 +853,64 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       turn.error = aborted ? '' : (error instanceof Error ? error.message : '分析失败，请稍后重试。');
       turn.notice = '';
       turn.tools.forEach((tool) => { if (tool.status === 'running') tool.status = 'stopped'; });
-      if (running === task) paintStreaming(true);
+      if (running === task && activeId === session.id) paintStreaming(true);
     } finally {
       if (running === task) {
         running = null;
+        saveActiveRunSnapshot(null);
         session.updatedAt = Date.now();
         persistSessions();
         renderSessions();
         setComposerState();
+        if (activeId === session.id) paintStreaming(true);
+      }
+    }
+  };
+
+  const resumeSavedRun = async () => {
+    const saved = readActiveRunSnapshot();
+    if (!saved || running || typeof aiAnalysis.getRun !== 'function') return;
+    const session = sessions.find((item) => item.id === saved.sessionId);
+    if (!session) {
+      saveActiveRunSnapshot(null);
+      return;
+    }
+    const info = await aiAnalysis.getRun(saved.runId).catch(() => null);
+    if (!info) {
+      saveActiveRunSnapshot(null);
+      return;
+    }
+    const lastTurn = session.turns[session.turns.length - 1];
+    if (!lastTurn || lastTurn.role !== 'assistant' || (lastTurn.state === 'done' && info.status !== 'running')) {
+      saveActiveRunSnapshot(null);
+      return;
+    }
+    activeId = session.id;
+    lastTurn.state = 'streaming';
+    lastTurn.notice = '已恢复进行中的分析…';
+    const controller = new AbortController();
+    const task: RunningTask = { runId: saved.runId, sessionId: session.id, lastSeq: saved.lastSeq, controller };
+    running = task;
+    renderThread();
+    setComposerState();
+    try {
+      await streamWithReconnect(session, lastTurn, task);
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      lastTurn.finishedAt = Date.now();
+      lastTurn.state = aborted ? 'stopped' : 'error';
+      lastTurn.error = aborted ? '' : (error instanceof Error ? error.message : '分析连接已中断，请重试。');
+      lastTurn.notice = '';
+      lastTurn.tools.forEach((tool) => { if (tool.status === 'running') tool.status = 'stopped'; });
+    } finally {
+      if (running === task) {
+        running = null;
+        saveActiveRunSnapshot(null);
+        session.updatedAt = Date.now();
+        persistSessions();
+        renderSessions();
+        setComposerState();
+        if (activeId === session.id) paintStreaming(true);
       }
     }
   };
@@ -619,6 +918,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   const stopAnalysis = () => {
     if (!running) return;
     if (running.runId) void aiAnalysis.abort(running.runId).catch(() => {});
+    saveActiveRunSnapshot(null);
     running.controller.abort();
   };
 
@@ -636,31 +936,49 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       return;
     }
     uploading = true;
+    uploadDoneCount = 0;
+    uploadTotalCount = files.length;
+    attachmentError = '';
+    files.forEach((item) => { item.status = 'uploading'; });
+    renderAttachments();
     setComposerState();
     try {
       const uploaded = await uploadAttachments(files);
       pendingAttachments = [];
+      uploadDoneCount = 0;
+      uploadTotalCount = 0;
       renderAttachments();
       void runAnalysis(value, uploaded, modelId);
     } catch (error) {
       // Upload failed before a conversation was sent: keep both files and the question.
       // Do not overwrite text the user has typed while the upload was pending.
+      pendingAttachments.forEach((item) => { if (item.status === 'uploading') item.status = 'idle'; });
       if (!input.value) input.value = value;
       resizeInput();
       setAttachmentError(error instanceof Error ? error.message : '附件上传失败');
     } finally {
       uploading = false;
+      uploadDoneCount = 0;
+      uploadTotalCount = 0;
       setComposerState();
     }
   };
 
-  /** 逐个上传已选附件（失败则整体不上发，保留待重试）。 */
+  /** 并行上传已选附件并实时反馈进度（任一失败则整体不上发，保留待重试）。 */
   const uploadAttachments = async (files: PendingAttachment[]): Promise<AiAttachment[]> => {
-    const uploaded: AiAttachment[] = [];
-    for (const file of files) {
-      uploaded.push(await aiAnalysis.upload(file.file));
-    }
-    return uploaded;
+    return Promise.all(files.map(async (item) => {
+      try {
+        const result = await aiAnalysis.upload(item.file);
+        item.status = 'done';
+        uploadDoneCount += 1;
+        renderAttachments();
+        return result;
+      } catch (error) {
+        item.status = 'error';
+        renderAttachments();
+        throw error;
+      }
+    }));
   };
 
   const setAttachmentError = (message: string) => {
@@ -675,10 +993,21 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       const preview = item.preview
         ? `<img src="${escapeHtml(item.preview)}" alt="${escapeHtml(item.file.name)}">`
         : `<i class="ti ${item.file.type.startsWith('image/') ? 'ti-photo' : 'ti-file-text'}" aria-hidden="true"></i>`;
-      return `<span class="ai-analysis-attachment" data-attachment-index="${index}">${preview}<span class="ai-analysis-attachment-name">${escapeHtml(item.file.name)}</span><span class="ai-analysis-attachment-size">${formatBytes(item.file.size)}</span><button class="ai-analysis-attachment-remove" type="button" data-remove-attachment="${index}" aria-label="移除附件 ${escapeHtml(item.file.name)}"><i class="ti ti-x" aria-hidden="true"></i></button></span>`;
+      const stateClass = item.status === 'uploading' ? ' is-uploading' : item.status === 'done' ? ' is-uploaded' : item.status === 'error' ? ' is-failed' : '';
+      const statusBadge = item.status === 'uploading'
+        ? '<span class="ai-analysis-attachment-status" aria-label="上传中"><span class="ai-tool-running" aria-hidden="true"></span></span>'
+        : item.status === 'done'
+          ? '<span class="ai-analysis-attachment-status" aria-label="已上传"><i class="ti ti-check" aria-hidden="true"></i></span>'
+          : item.status === 'error'
+            ? '<span class="ai-analysis-attachment-status" aria-label="上传失败"><i class="ti ti-alert-triangle" aria-hidden="true"></i></span>'
+            : '';
+      return `<span class="ai-analysis-attachment${stateClass}" data-attachment-index="${index}">${preview}<span class="ai-analysis-attachment-name">${escapeHtml(item.file.name)}</span><span class="ai-analysis-attachment-size">${formatBytes(item.file.size)}</span>${statusBadge}<button class="ai-analysis-attachment-remove" type="button" data-remove-attachment="${index}" aria-label="移除附件 ${escapeHtml(item.file.name)}"${uploading ? ' disabled' : ''}><i class="ti ti-x" aria-hidden="true"></i></button></span>`;
     }).join('');
-    strip.innerHTML = `${chips}${attachmentError ? `<p class="ai-analysis-attachment-error" data-attachment-error>${escapeHtml(attachmentError)}</p>` : ''}`;
-    strip.hidden = pendingAttachments.length === 0 && !attachmentError;
+    const progress = uploading && uploadTotalCount > 0
+      ? `<p class="ai-analysis-upload-progress" role="status"><span class="ai-tool-running" aria-hidden="true"></span><span>正在上传附件 ${uploadDoneCount}/${uploadTotalCount}…</span></p>`
+      : '';
+    strip.innerHTML = `${chips}${progress}${attachmentError ? `<p class="ai-analysis-attachment-error" data-attachment-error>${escapeHtml(attachmentError)}</p>` : ''}`;
+    strip.hidden = pendingAttachments.length === 0 && !attachmentError && !progress;
     setComposerState();
   };
 
@@ -693,6 +1022,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     pendingAttachments.push(...accepted.map((file) => ({
       file,
       preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '',
+      status: 'idle' as const,
     })));
     attachmentError = files.length > room
       ? `一次最多 ${MAX_ATTACHMENTS} 个附件，已保留前 ${accepted.length} 个`
@@ -719,6 +1049,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const wasActive = activeId === id;
     sessions = sessions.filter((session) => session.id !== id);
     deleteCandidateId = '';
+    if (renamingId === id) renamingId = '';
     if (wasActive) {
       activeId = [...sessions].filter((session) => session.turns.length).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || '';
       ensureSession();
@@ -734,11 +1065,63 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     (refs.sessions?.querySelector('[aria-current="true"]') || refs.historyClose)?.focus();
   };
 
+  const commitRenameSession = (id: string, nextTitle: string) => {
+    const clean = nextTitle.replace(/\s+/g, ' ').trim();
+    const session = sessions.find((item) => item.id === id);
+    renamingId = '';
+    if (session && clean && clean !== session.title) {
+      session.title = clean.slice(0, 60);
+      session.updatedAt = Math.max(Date.now(), session.updatedAt + 1);
+      persistSessions();
+    }
+    renderSessions();
+  };
+
   const closeHistory = () => {
     deleteCandidateId = '';
+    renamingId = '';
+    historyQuery = '';
+    if (refs.historySearch) refs.historySearch.value = '';
     const dialog = refs.history as HTMLDialogElement | null;
     if (dialog?.open) dialog.close();
     refs.historyBtn?.setAttribute('aria-expanded', 'false');
+  };
+
+  const startFreshSession = () => {
+    if (running) return;
+    const session = createSession();
+    sessions = sessions.filter((item) => item.turns.length);
+    sessions.unshift(session);
+    activeId = session.id;
+    persistSessions();
+    renderSessions();
+    renderThread();
+    if (refs.input) refs.input.value = '';
+    resizeInput();
+    setComposerState();
+  };
+
+  const retryTurnAt = (assistantIndex: number) => {
+    if (running) return;
+    const session = activeSession();
+    if (!session) return;
+    let userIndex = -1;
+    for (let i = Math.min(assistantIndex, session.turns.length) - 1; i >= 0; i -= 1) {
+      if (session.turns[i].role === 'user') {
+        userIndex = i;
+        break;
+      }
+    }
+    if (userIndex < 0) return;
+    const userTurn = session.turns[userIndex];
+    const prompt = userTurn.text === '（仅附件）' ? '' : userTurn.text;
+    const attachments = userTurn.attachments ? [...userTurn.attachments] : [];
+    // If retrying/regenerating the latest turn pair, replace it cleanly instead of duplicating user bubbles.
+    if (assistantIndex === session.turns.length - 1 && userIndex === assistantIndex - 1) {
+      session.turns.splice(userIndex, 2);
+      renderThread();
+    }
+    void runAnalysis(prompt, attachments);
   };
 
   const bind = () => {
@@ -746,13 +1129,20 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const options = { signal: bindings.signal };
     if (refs.thread) {
       unmountImagePreview = mountAiImagePreview(refs.thread);
-      unmountFilePreview = mountAiFilePreview(refs.thread, aiAnalysis.resolveAssetUrl);
+      unmountFilePreview = mountAiFilePreview(refs.thread, aiAnalysis.resolveAssetUrl, { onFixError: (prompt) => draftPrompt(prompt) });
+      unmountCodePreview = mountAiCodePreview(refs.thread, { onFixError: (prompt) => draftPrompt(prompt) });
     }
     refs.form?.addEventListener('submit', (event) => {
       event.preventDefault();
       submit();
     }, options);
     refs.stopBtn?.addEventListener('click', stopAnalysis, options);
+    refs.webSearchToggle?.addEventListener('click', () => {
+      if (running || uploading) return;
+      webSearchEnabled = !webSearchEnabled;
+      try { if (webSearchPrefKey) localStorage.setItem(webSearchPrefKey, webSearchEnabled ? '1' : '0'); } catch { /* ignore */ }
+      updateWebSearchToggle();
+    }, options);
     refs.historyBtn?.addEventListener('click', () => {
       if (!running && !historyLoading && cloudHistory) {
         const context = cloudHistory;
@@ -783,8 +1173,15 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       refs.historyBtn?.setAttribute('aria-expanded', 'true');
     }, options);
     refs.historyClose?.addEventListener('click', closeHistory, options);
+    refs.historySearch?.addEventListener('input', () => {
+      historyQuery = refs.historySearch?.value || '';
+      renderSessions();
+    }, options);
     refs.history?.addEventListener('close', () => {
       deleteCandidateId = '';
+      renamingId = '';
+      historyQuery = '';
+      if (refs.historySearch) refs.historySearch.value = '';
       refs.historyBtn?.setAttribute('aria-expanded', 'false');
       refs.historyBtn?.focus();
     }, options);
@@ -792,17 +1189,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       if (event.target === refs.history) closeHistory();
     }, options);
     refs.newBtn?.addEventListener('click', () => {
-      if (running) return;
-      const session = createSession();
-      sessions = sessions.filter((item) => item.turns.length);
-      sessions.unshift(session);
-      activeId = session.id;
-      persistSessions();
-      renderSessions();
-      renderThread();
-      if (refs.input) refs.input.value = '';
-      resizeInput();
-      setComposerState();
+      startFreshSession();
       (refs.input as HTMLTextAreaElement | null)?.focus();
     }, options);
     refs.shell?.addEventListener('click', (event) => {
@@ -810,11 +1197,42 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       if (!button || running) return;
       draftPrompt(button.getAttribute('data-sample') || '');
     }, options);
+    refs.sessions?.addEventListener('submit', (event) => {
+      const form = (event.target as HTMLElement)?.closest?.('[data-rename-form]') as HTMLFormElement | null;
+      if (!form) return;
+      event.preventDefault();
+      const id = form.getAttribute('data-rename-form') || '';
+      const input = form.querySelector<HTMLInputElement>('[data-rename-input]');
+      commitRenameSession(id, input?.value || '');
+    }, options);
+    refs.sessions?.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !renamingId) return;
+      event.stopPropagation();
+      event.preventDefault();
+      renamingId = '';
+      renderSessions();
+    }, options);
     refs.sessions?.addEventListener('click', (event) => {
       if (running) return;
       const target = event.target as HTMLElement;
+      const rename = target?.closest?.('[data-rename-session]') as HTMLButtonElement | null;
+      if (rename) {
+        deleteCandidateId = '';
+        renamingId = rename.getAttribute('data-rename-session') || '';
+        renderSessions();
+        const input = refs.sessions?.querySelector('[data-rename-input]') as HTMLInputElement | null;
+        input?.focus();
+        input?.select();
+        return;
+      }
+      if (target?.closest?.('[data-cancel-session-rename]')) {
+        renamingId = '';
+        renderSessions();
+        return;
+      }
       const remove = target?.closest?.('[data-delete-session]') as HTMLButtonElement | null;
       if (remove) {
+        renamingId = '';
         deleteCandidateId = remove.getAttribute('data-delete-session') || '';
         renderSessions();
         refs.sessions?.querySelector('[data-cancel-session-delete]')?.focus();
@@ -842,7 +1260,10 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       closeHistory();
     }, options);
     refs.input?.addEventListener('input', () => { resizeInput(); setComposerState(); }, options);
-    refs.model?.addEventListener('change', setComposerState, options);
+    refs.model?.addEventListener('change', () => {
+      try { if (modelPrefKey && refs.model?.value) localStorage.setItem(modelPrefKey, refs.model.value); } catch { /* ignore */ }
+      setComposerState();
+    }, options);
     refs.attachBtn?.addEventListener('click', () => {
       if (running || uploading) return;
       refs.fileInput?.click();
@@ -886,6 +1307,12 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       submit();
     }, options);
     refs.thread?.addEventListener('click', async (event) => {
+      const followup = (event.target as HTMLElement)?.closest?.('[data-followup]') as HTMLButtonElement | null;
+      if (followup) {
+        if (running) return;
+        draftPrompt(followup.getAttribute('data-followup') || '');
+        return;
+      }
       const businessButton = (event.target as HTMLElement)?.closest<HTMLButtonElement>('[data-business-action]');
       if (businessButton) {
         if (businessButton.disabled || running) return;
@@ -932,6 +1359,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       if (copy) {
         const answer = copy.hasAttribute('data-copy-answer');
         const code = answer ? activeSession()?.turns[Number(copy.getAttribute('data-copy-answer'))]?.text || '' : copy.closest('.ai-code-block')?.querySelector('pre code')?.textContent || '';
+        const prev = copyResetState.get(copy) || { html: copy.innerHTML, label: copy.getAttribute('aria-label') || (answer ? '复制回答' : '复制代码'), timer: 0 };
+        if (prev.timer) window.clearTimeout(prev.timer);
         try {
           const copied = App.utils?.copyText ? await App.utils.copyText(code) : await navigator.clipboard.writeText(code).then(() => true);
           if (!copied) throw new Error('copy_failed');
@@ -941,10 +1370,21 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
           copy.textContent = '复制失败';
           copy.setAttribute('aria-label', answer ? '复制失败，请手动选择回答' : '复制失败，请手动选择代码');
         }
+        prev.timer = window.setTimeout(() => {
+          if (!copy.isConnected) return;
+          copy.innerHTML = prev.html;
+          copy.setAttribute('aria-label', prev.label);
+          copyResetState.delete(copy);
+        }, 2000);
+        copyResetState.set(copy, prev);
         return;
       }
-      const retry = (event.target as HTMLElement)?.closest?.('[data-retry]') as HTMLElement | null;
-      if (retry) void runAnalysis(activeSession()?.turns.filter((item) => item.role === 'user').slice(-1)[0]?.text || '');
+      const retry = (event.target as HTMLElement)?.closest?.('[data-retry], [data-regenerate]') as HTMLElement | null;
+      if (retry) {
+        const rawIndex = retry.getAttribute('data-retry') ?? retry.getAttribute('data-regenerate');
+        const turnIndex = rawIndex !== null && rawIndex !== '' ? Number(rawIndex) : (activeSession()?.turns.length || 1) - 1;
+        retryTurnAt(turnIndex);
+      }
     }, options);
   };
 
@@ -956,10 +1396,22 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
 
     const userId = String(App.currentUser?.id || '');
     sessionsKey = userId ? `gjh-ai-analysis-sessions-v2:${encodeURIComponent(userId)}` : '';
+    modelPrefKey = userId ? `gjh-ai-analysis-model-v1:${encodeURIComponent(userId)}` : 'gjh-ai-analysis-model-v1';
+    webSearchPrefKey = userId ? `gjh-ai-analysis-websearch-v1:${encodeURIComponent(userId)}` : 'gjh-ai-analysis-websearch-v1';
+    activeRunKey = userId ? `gjh-ai-analysis-active-run-v1:${encodeURIComponent(userId)}` : '';
+    try {
+      const savedWeb = webSearchPrefKey ? localStorage.getItem(webSearchPrefKey) : null;
+      webSearchEnabled = savedWeb === null ? true : savedWeb !== '0';
+    } catch {
+      webSearchEnabled = true;
+    }
+
     sessions = loadSessions();
     cloudHistory?.dispose();
     historyLoading = Boolean(userId);
     historyStatus = '正在读取云端历史…';
+    historyQuery = '';
+    renamingId = '';
     const context = userId ? new AiCloudHistory<Session>(userId, sessionsKey, sessions, (message) => {
       if (cloudHistory !== context) return;
       historyStatus = message;
@@ -987,6 +1439,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       renderSessions();
       renderThread();
       setComposerState();
+      void resumeSavedRun();
     }) : Promise.resolve();
     return historyReady;
   };
@@ -996,8 +1449,12 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     unmountImagePreview = null;
     unmountFilePreview?.();
     unmountFilePreview = null;
+    unmountCodePreview?.();
+    unmountCodePreview = null;
     closeHistory();
     stopAnalysis();
+    saveActiveRunSnapshot(null);
+    syncRunningNavBadge(false);
     const session = activeSession();
     session?.turns.forEach((turn) => {
       if (turn.state === 'streaming') turn.state = 'stopped';
@@ -1007,6 +1464,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     cloudHistory?.dispose();
     cloudHistory = null;
     historyLoading = false;
+    historyQuery = '';
+    renamingId = '';
     clearAttachments();
     running = null;
     bindings?.abort();
@@ -1016,6 +1475,9 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     sessions = [];
     activeId = '';
     sessionsKey = '';
+    modelPrefKey = '';
+    webSearchPrefKey = '';
+    activeRunKey = '';
     if (refs.shell) delete refs.shell.dataset.aiBound;
   };
 
@@ -1028,5 +1490,13 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     }
   };
 
-  App.aiAnalysis = { init, cleanup, run: runAnalysis, stop: stopAnalysis, draftPrompt, attach: addAttachments };
+  const openWithPrompt = (question: string, options: { newSession?: boolean } = {}) => {
+    if (options.newSession !== false && !running) {
+      const current = activeSession();
+      if (current && current.turns.length > 0) startFreshSession();
+    }
+    draftPrompt(question);
+  };
+
+  App.aiAnalysis = { init, cleanup, run: runAnalysis, stop: stopAnalysis, draftPrompt, openWithPrompt, attach: addAttachments };
 })();

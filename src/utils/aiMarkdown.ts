@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { isAiFileHref, renderAiFileCard } from './aiFiles';
+import { isPreviewableCode } from './aiCodePreview';
 
 export type AiMarkdownOptions = {
   /** 把平台相对地址（/gjhoutai/api/...）解析成当前环境可访问的地址。 */
@@ -61,7 +62,10 @@ md.renderer.rules.fence = (tokens, index) => {
   const language = token.info.trim().split(/\s+/)[0].replace(/[^\w#+.-]/g, '').slice(0, 32);
   const label = md.utils.escapeHtml(language || '纯文本');
   const code = md.utils.escapeHtml(token.content);
-  return `<div class="ai-code-block"><div class="ai-code-head"><span>${label}</span><button class="ai-code-copy" type="button" data-copy-code aria-label="复制代码"><i class="ti ti-copy" aria-hidden="true"></i><span>复制</span></button></div><pre><code${language ? ` class="language-${md.utils.escapeHtml(language)}"` : ''}>${code}</code></pre></div>`;
+  const previewBtn = isPreviewableCode(language, token.content)
+    ? '<button class="ai-code-preview-btn" type="button" data-preview-code aria-label="实时预览项目"><i class="ti ti-player-play" aria-hidden="true"></i><span>预览</span></button>'
+    : '';
+  return `<div class="ai-code-block" data-code-lang="${md.utils.escapeHtml(language.toLowerCase())}"><div class="ai-code-head"><span>${label}</span><div class="ai-code-actions">${previewBtn}<button class="ai-code-copy" type="button" data-copy-code aria-label="复制代码"><i class="ti ti-copy" aria-hidden="true"></i><span>复制</span></button></div></div><pre><code${language ? ` class="language-${md.utils.escapeHtml(language)}"` : ''}>${code}</code></pre></div>`;
 };
 const plainInlineText = (tokens: readonly { type: string; content: string }[]) => tokens
   .map((token) => ['text', 'code_inline'].includes(token.type) ? token.content : ['softbreak', 'hardbreak'].includes(token.type) ? ' ' : '').join('').trim();

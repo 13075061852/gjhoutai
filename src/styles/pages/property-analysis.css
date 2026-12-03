@@ -484,18 +484,14 @@
       position:sticky;
       left:0;
       z-index:3;
-      width:92px;
-      min-width:92px;
-      max-width:92px;
+      min-width:96px;
     }
     .analysis-table th:nth-child(2),
     .analysis-table td:nth-child(2){
       position:sticky;
-      left:92px;
+      left:var(--analysis-sticky-col1-width, 96px);
       z-index:3;
-      width:104px;
-      min-width:104px;
-      max-width:104px;
+      min-width:112px;
     }
     .analysis-table thead th:nth-child(1),
     .analysis-table thead th:nth-child(2){
@@ -537,6 +533,12 @@
       color:var(--accent);
       font-size:12px;
       font-weight:800;
+    }
+    /* Table cells show the full measured values; the table scrolls sideways. */
+    .analysis-table .analysis-cell-main{
+      max-width:none;
+      overflow:visible;
+      text-overflow:clip;
     }
 
     /* ===== Pagination ===== */

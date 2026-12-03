@@ -5,6 +5,7 @@ import '../../styles/pages/property-toolbar.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { getCompactPagination } from '../../utils/compactPagination';
 import { bindDialogBehavior } from '../../utils/dialog';
+import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import {
@@ -178,7 +179,7 @@ import {
     query: '',
     page: 1,
     pageSize: PAGE_SIZE_DEFAULT,
-    sort: 'forward',
+    sort: 'backward',
     searchMode: 'fuzzy',
     searchSuggestions: [],
     suggestionIndex: -1,
@@ -2923,6 +2924,10 @@ import {
                   </div>
                 </div>
               </div>
+              <button class="analysis-compare-copy" type="button" data-analysis-compare-ai>
+                <i class="ti ti-brain" aria-hidden="true"></i>
+                <span>AI 分析</span>
+              </button>
               <button class="analysis-compare-copy" type="button" data-analysis-compare-copy>
                 <i class="ti ti-clipboard-copy" aria-hidden="true"></i>
                 <span>复制图片</span>
@@ -3046,6 +3051,21 @@ import {
         renderCompareTable();
         return;
       }
+      const aiButton = target.closest('[data-analysis-compare-ai]');
+      if (aiButton) {
+        const activeCols = getSelectedCompareColumns();
+        const colList = activeCols.slice(0, 12).map((col) => formatHeader(col)).join('、');
+        const rowSummaries = rows.slice(0, 10).map((row, idx) => {
+          const model = String(row['型号'] ?? row['牌号'] ?? '').trim();
+          const batch = String(row['批次'] ?? row['批号'] ?? '').trim();
+          const label = [model, batch].filter(Boolean).join(' / ') || `样品 ${idx + 1}`;
+          return `${idx + 1}. ${label}`;
+        }).join('；');
+        const prompt = `请对比分析以下 ${rows.length} 条物性记录（${rowSummaries}），重点对照 ${colList || '关键物性指标'} 的差异、异常值及适用场景建议；如有对应图谱也可一并核查。`;
+        closeCompareDialog();
+        void openAiAnalysisWithPrompt(prompt);
+        return;
+      }
       const copyButton = target.closest('[data-analysis-compare-copy]');
       if (copyButton && !copyButton.hasAttribute('data-analysis-compare-settings')) {
         copyCompareImage(copyButton, { tableView, valueMode, columns: getSelectedCompareColumns() });
@@ -3113,6 +3133,35 @@ import {
         </div>
       </div>
     `;
+  };
+
+  // Sticky first two columns need the measured width of column 1 as the
+  // second column's scroll offset, so the width can follow the content.
+  const syncStickyColumns = () => {
+    const table = refs.tableWrap?.querySelector('.analysis-table') as HTMLElement | null | undefined;
+    const firstHeaderCell = refs.tableWrap?.querySelector('.analysis-table thead th') as HTMLElement | null | undefined;
+    if (!table || !firstHeaderCell) return;
+    const width = Math.round(firstHeaderCell.getBoundingClientRect().width);
+    if (!width) return;
+    table.style.setProperty('--analysis-sticky-col1-width', `${width}px`);
+  };
+
+  let stickyColumnsObserver: ResizeObserver | null = null;
+
+  const observeStickyColumns = () => {
+    if (!refs.tableWrap || typeof ResizeObserver !== 'function') return;
+    stickyColumnsObserver?.disconnect();
+    stickyColumnsObserver = new ResizeObserver(() => syncStickyColumns());
+    stickyColumnsObserver.observe(refs.tableWrap);
+  };
+
+  const renderSortToggle = () => {
+    if (!refs.sortToggle) return;
+    const reversed = state.sort === 'backward';
+    refs.sortToggle.textContent = reversed ? '反序' : '正序';
+    refs.sortToggle.setAttribute('aria-pressed', String(reversed));
+    refs.sortToggle.setAttribute('aria-label', `当前${reversed ? '反序' : '正序'}，点击切换为${reversed ? '正序' : '反序'}`);
+    refs.sortToggle.title = `点击切换为${reversed ? '正序' : '反序'}`;
   };
 
   const renderPagination = (currentPage, totalPages) => {
@@ -3184,8 +3233,11 @@ import {
       refs.panel.hidden = false;
     }
 
+    renderSortToggle();
+
     if (refs.tableWrap) {
       refs.tableWrap.innerHTML = buildTable(rows, columns);
+      syncStickyColumns();
     }
 
     state.searchSuggestions = getSuggestionItems();
@@ -3523,11 +3575,6 @@ import {
 
     refs.sortToggle?.addEventListener('click', () => {
       state.sort = state.sort === 'forward' ? 'backward' : 'forward';
-      const reversed = state.sort === 'backward';
-      refs.sortToggle.textContent = reversed ? '反序' : '正序';
-      refs.sortToggle.setAttribute('aria-pressed', String(reversed));
-      refs.sortToggle.setAttribute('aria-label', `当前${reversed ? '反序' : '正序'}，点击切换为${reversed ? '正序' : '反序'}`);
-      refs.sortToggle.title = `点击切换为${reversed ? '正序' : '反序'}`;
       state.page = 1;
       render();
     });
@@ -3668,7 +3715,10 @@ import {
     window.addEventListener('resize', () => {
       ensureMobileActionMenu();
       setMobileActionMenuOpen(false);
+      syncStickyColumns();
     });
+
+    observeStickyColumns();
   };
 
   const init = () => {
@@ -3690,6 +3740,8 @@ import {
     closeRangeManagerDialog();
     closeCompareDialog();
     setMobileActionMenuOpen(false);
+    stickyColumnsObserver?.disconnect();
+    stickyColumnsObserver = null;
   };
 
   App.propertyAnalysis = {

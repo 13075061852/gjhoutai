@@ -2,6 +2,7 @@ import { getLegacyApp, getPublicApp } from '../core/app-context';
 import '../../styles/pages/spectrum-analysis.css';
 import '../../styles/pages/spectrum-mobile.css';
 import { bindDialogBehavior } from '../../utils/dialog';
+import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 import { cloudStorage } from '../../services/cloud-storage';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import { mountSpectrumMobileLayout } from '../../utils/spectrumMobileLayout';
@@ -1114,6 +1115,10 @@ import { createTaskQueue } from '../../utils/taskQueue';
               <i class="ti ti-device-floppy" aria-hidden="true"></i>
               <span>保存信息</span>
             </button>
+            <button class="analysis-toolbar-btn" type="button" data-spectrum-ai="${utils.escapeHtml(item.id)}">
+              <i class="ti ti-brain" aria-hidden="true"></i>
+              <span>AI 解读</span>
+            </button>
             <button class="analysis-toolbar-btn spectrum-danger-btn" type="button" data-spectrum-delete="${utils.escapeHtml(item.id)}">
               <i class="ti ti-trash" aria-hidden="true"></i>
               <span>删除图片</span>
@@ -1218,6 +1223,10 @@ import { createTaskQueue } from '../../utils/taskQueue';
             <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="submit">
               <i class="ti ti-device-floppy" aria-hidden="true"></i>
               <span>保存信息</span>
+            </button>
+            <button class="analysis-toolbar-btn" type="button" data-spectrum-ai="${utils.escapeHtml(item.id)}">
+              <i class="ti ti-brain" aria-hidden="true"></i>
+              <span>AI 解读</span>
             </button>
             <button class="analysis-toolbar-btn spectrum-danger-btn" type="button" data-spectrum-delete="${utils.escapeHtml(item.id)}">
               <i class="ti ti-trash" aria-hidden="true"></i>
@@ -2214,6 +2223,19 @@ import { createTaskQueue } from '../../utils/taskQueue';
         return;
       }
 
+      const aiButton = event.target.closest('[data-spectrum-ai]');
+      if (aiButton) {
+        const id = aiButton.getAttribute('data-spectrum-ai') || '';
+        const item = state.items.find((entry) => entry.id === id) || getActiveItem();
+        if (item) {
+          const tags = Array.isArray(item.tags) && item.tags.length ? `，标签：${item.tags.join('、')}` : '';
+          const meta = [item.spectrumType || '', item.category || '', item.date || ''].filter(Boolean).join(' · ');
+          const prompt = `请读取并解读图谱「${item.title || id}」（记录 ID：${item.id}${meta ? `，登记信息：${meta}` : ''}${tags}），先核验图像坐标轴与真实谱图类型，再解读关键特征峰/热转变指标，并关联查询对应型号的物性记录。`;
+          void openAiAnalysisWithPrompt(prompt);
+        }
+        return;
+      }
+
       const deleteButton = event.target.closest('[data-spectrum-delete]');
       if (deleteButton) {
         openDeleteDialog(deleteButton.getAttribute('data-spectrum-delete'));
@@ -2256,6 +2278,20 @@ import { createTaskQueue } from '../../utils/taskQueue';
         const form = tagChip.closest('[data-spectrum-detail-form]');
         tagChip.remove();
         if (form) syncTagValue(form);
+        return;
+      }
+
+      const aiButton = event.target.closest('[data-spectrum-ai]');
+      if (aiButton && refs.detailModal.contains(aiButton)) {
+        const id = aiButton.getAttribute('data-spectrum-ai') || '';
+        const item = state.items.find((entry) => entry.id === id) || getActiveItem();
+        if (item) {
+          closeDetailModal();
+          const tags = Array.isArray(item.tags) && item.tags.length ? `，标签：${item.tags.join('、')}` : '';
+          const meta = [item.spectrumType || '', item.category || '', item.date || ''].filter(Boolean).join(' · ');
+          const prompt = `请读取并解读图谱「${item.title || id}」（记录 ID：${item.id}${meta ? `，登记信息：${meta}` : ''}${tags}），先核验图像坐标轴与真实谱图类型，再解读关键特征峰/热转变指标，并关联查询对应型号的物性记录。`;
+          void openAiAnalysisWithPrompt(prompt);
+        }
         return;
       }
 

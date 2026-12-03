@@ -45,8 +45,16 @@ describe('AI answer output types', () => {
     const element = root('```js\nconst html = "<b>hello</b>";\n```');
     expect(element.querySelector('.ai-code-head')?.textContent).toContain('js');
     expect(element.querySelector('[data-copy-code]')?.getAttribute('aria-label')).toBe('复制代码');
+    expect(element.querySelector('[data-preview-code]')).toBeNull();
     expect(element.querySelector('pre code')?.textContent).toBe('const html = "<b>hello</b>";\n');
     expect(element.querySelector('pre b')).toBeNull();
+  });
+  it('shows a live preview button for HTML and SVG code blocks', () => {
+    const htmlBlock = root('```html\n<!doctype html><html><title>贪吃蛇</title><body><canvas></canvas></body></html>\n```');
+    expect(htmlBlock.querySelector('[data-preview-code]')?.textContent).toContain('预览');
+    expect(htmlBlock.querySelector('.ai-code-block')?.getAttribute('data-code-lang')).toBe('html');
+    const svgBlock = root('```svg\n<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>\n```');
+    expect(svgBlock.querySelector('[data-preview-code]')?.textContent).toContain('预览');
   });
   it('shows task lists as disabled checkboxes, not emoji or interactive business operations', () => {
     const element = root('- [x] 已核对\n- [ ] 待确认');

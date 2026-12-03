@@ -1,6 +1,7 @@
-import { Close, Download, FileText, Refresh } from '@icon-park/svg';
+import { Close, Download, FileText, Play, Refresh } from '@icon-park/svg';
 import { fileBytes, fileExtension, type AiFile } from './aiFiles';
 import { renderAiMarkdown } from './aiMarkdown';
+import { openAiCodePreview } from './aiCodePreview';
 const MAX_BYTES = 20*1024*1024;
 const TEXT = new Set(['txt','md','markdown','csv','tsv','json','log','xml','yaml','yml','html','htm','svg','js','jsx','ts','tsx','css','py','sql','ini','conf']);
 export async function fetchAiFile(file: AiFile, signal: AbortSignal, credentials: RequestCredentials = 'same-origin'): Promise<Blob> {
@@ -28,9 +29,19 @@ function download(blob: Blob, name: string) {
   // Safari needs the URL alive after the click; not part of preview cleanup.
   setTimeout(() => URL.revokeObjectURL(url),60000);
 }
+function sanitizeInlineStyles(doc: Document): string {
+  return [...doc.querySelectorAll('style')]
+    .map((node) => (node.textContent || '')
+      .replace(/@import\b[^;]*(?:;|$)/gi, '')
+      .replace(/url\(\s*(['"]?)(?!data:image\/(?:png|jpeg|gif|webp);base64,)[^)]+\1\s*\)/gi, 'none')
+      .replace(/<\/style/gi, '<\\/style'))
+    .filter((css) => css.trim())
+    .join('\n');
+}
 function safeHtmlFrame(content: string): string {
   const doc = new DOMParser().parseFromString(content,'text/html');
-  doc.querySelectorAll('script,iframe,object,embed,base,meta,link,form').forEach(node => node.remove());
+  const extractedStyles = sanitizeInlineStyles(doc);
+  doc.querySelectorAll('script,iframe,object,embed,base,meta,link,form,style').forEach(node => node.remove());
   doc.querySelectorAll('*').forEach(node => {
     for (const attribute of [...node.attributes]) {
       if (/^on/i.test(attribute.name) || ['href','srcset','action','formaction'].includes(attribute.name)) node.removeAttribute(attribute.name);
@@ -41,9 +52,15 @@ function safeHtmlFrame(content: string): string {
     cell.style.setProperty('text-align', 'center', 'important');
     cell.style.setProperty('vertical-align', 'middle', 'important');
   });
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.7 sans-serif;padding:20px;color:#283747;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d8dfe7;padding:8px}pre{white-space:pre-wrap}</style></head><body>${doc.body.innerHTML}</body></html>`;
+  const baseStyle = extractedStyles
+    ? `<style>${extractedStyles}</style>`
+    : '<style>body{font:14px/1.7 sans-serif;padding:20px;color:#283747;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d8dfe7;padding:8px}pre{white-space:pre-wrap}</style>';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">${baseStyle}</head><body>${doc.body.innerHTML}</body></html>`;
 }
-export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) => string): () => void {
+export type AiFilePreviewOptions = {
+  onFixError?: (prompt: string) => void;
+};
+export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) => string, options: AiFilePreviewOptions = {}): () => void {
   const binding = new AbortController();
   let closeCurrent: (() => void) | null = null;
   const apiOrigin = new URL(resolve('/gjhoutai/api/ai/files/check'),location.href).origin;
@@ -56,10 +73,11 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
     const { signal } = controller;
     const dialog = document.createElement('dialog');
     dialog.className = 'ai-file-preview'; dialog.setAttribute('aria-label', `文件预览：${file.name}`);
-    dialog.innerHTML = `<header class="ai-file-preview-head"><span class="ai-file-card-icon" aria-hidden="true">${icon(FileText)}</span><div class="ai-file-preview-heading"><strong></strong><span class="ai-file-card-meta"></span></div><a class="ai-file-preview-download" download>${icon(Download)}<span>下载原件</span></a><button type="button" data-file-close aria-label="关闭文件预览" autofocus>${icon(Close)}</button></header><div class="ai-file-preview-toolbar"><span role="status">正在读取文件…</span><button type="button" data-file-retry>${icon(Refresh)}<span>重新加载</span></button></div><div class="ai-file-preview-content" aria-busy="true"></div><footer class="ai-file-preview-footer">预览仅用于查看，不执行文件内的脚本、宏和公式。原始文件以下载内容为准。</footer>`;
+    dialog.innerHTML = `<header class="ai-file-preview-head"><span class="ai-file-card-icon" aria-hidden="true">${icon(FileText)}</span><div class="ai-file-preview-heading"><strong></strong><span class="ai-file-card-meta"></span></div><a class="ai-file-preview-download" download>${icon(Download)}<span>下载原件</span></a><button type="button" data-file-close aria-label="关闭文件预览" autofocus>${icon(Close)}</button></header><div class="ai-file-preview-toolbar"><span role="status">正在读取文件…</span><div class="ai-file-preview-toolbar-actions"><button type="button" class="is-run" data-file-run-sandbox hidden>${icon(Play)}<span>沙箱运行</span></button><button type="button" data-file-retry>${icon(Refresh)}<span>重新加载</span></button></div></div><div class="ai-file-preview-content" aria-busy="true"></div><footer class="ai-file-preview-footer">预览仅用于查看，不执行文件内的脚本、宏和公式。原始文件以下载内容为准。</footer>`;
     dialog.querySelectorAll('svg').forEach(svg => svg.setAttribute('aria-hidden','true'));
     const content = dialog.querySelector<HTMLElement>('.ai-file-preview-content')!;
     const status = dialog.querySelector<HTMLElement>('[role="status"]')!;
+    const runSandboxBtn = dialog.querySelector<HTMLButtonElement>('[data-file-run-sandbox]')!;
     const metadata = dialog.querySelector<HTMLElement>('.ai-file-card-meta')!;
     const save = dialog.querySelector<HTMLAnchorElement>('.ai-file-preview-download')!;
     save.href = file.url; save.download = file.name;
@@ -67,6 +85,7 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
     metadata.textContent = [fileExtension(file.name).toUpperCase() || '文件', file.size === undefined ? '' : fileBytes(file.size)].filter(Boolean).join(' · ');
     let objectUrl = '';
     let blob: Blob | null = null;
+    let runnableSource: { language: string; code: string } | null = null;
     let currentTask: AbortController | null = null;
     let timeout: ReturnType<typeof setTimeout>;
     const revoke = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = ''; };
@@ -78,7 +97,7 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
     };
     closeCurrent = close;
     const load = async () => {
-      currentTask?.abort(); clearTimeout(timeout); revoke(); blob = null;
+      currentTask?.abort(); clearTimeout(timeout); revoke(); blob = null; runnableSource = null; runSandboxBtn.hidden = true;
       const task = new AbortController(); currentTask = task;
       const active = () => !signal.aborted && !task.signal.aborted && currentTask === task;
       timeout = setTimeout(() => task.abort(new Error('文件读取超时，请重新加载或下载原件')),30000);
@@ -125,12 +144,21 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
           if (!active()) return;
           if (['html','htm','md','markdown'].includes(ext)) {
             const frame = document.createElement('iframe'); frame.title = '文档内容预览'; frame.setAttribute('sandbox',''); frame.srcdoc = safeHtmlFrame(['md','markdown'].includes(ext) ? renderAiMarkdown(text) : text); content.classList.add('has-frame'); content.append(frame);
+            if (['html', 'htm'].includes(ext)) {
+              runnableSource = { language: 'html', code: raw };
+              runSandboxBtn.hidden = false;
+              status.textContent = /<script[\s>]/i.test(raw)
+                ? '当前为静态预览（脚本未运行）；点击右侧「沙箱运行」可交互体验'
+                : 'HTML 静态预览；点击右侧「沙箱运行」可打开多视口与分屏预览';
+            } else {
+              status.textContent = truncated ? '文本内容预览（仅前300000字符，下载可查看完整文件）' : '文本内容预览';
+            }
           } else {
             const pre = document.createElement('pre');
             let formatted = text; if (ext === 'json' && !truncated) { try { formatted = JSON.stringify(JSON.parse(text),null,2); } catch { /* show original invalid JSON */ } }
             pre.textContent = formatted; content.append(pre);
+            status.textContent = truncated ? '文本内容预览（仅前300000字符，下载可查看完整文件）' : '文本内容预览';
           }
-          status.textContent = truncated ? '文本内容预览（仅前300000字符，下载可查看完整文件）' : '文本内容预览';
         } else {
           const bytes = new Uint8Array(await blob.slice(0,512).arrayBuffer());
           const heading = document.createElement('h2'); heading.textContent = '文件信息与二进制预览';
@@ -146,6 +174,12 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
     };
     save.addEventListener('click',event => { if (blob) { event.preventDefault(); download(blob,file.name); } },{ signal });
     dialog.querySelector('[data-file-close]')!.addEventListener('click',close,{ signal });
+    runSandboxBtn.addEventListener('click',() => {
+      if (!runnableSource) return;
+      const source = runnableSource;
+      close();
+      openAiCodePreview({ language: source.language, code: source.code, title: file.name, trigger: link, onFixError: options.onFixError });
+    },{ signal });
     dialog.querySelector('[data-file-retry]')!.addEventListener('click',() => { content.classList.remove('has-frame'); void load(); },{ signal });
     dialog.addEventListener('cancel',event => { event.preventDefault(); close(); },{ signal });
     dialog.addEventListener('close',close,{ signal });
@@ -153,12 +187,33 @@ export function mountAiFilePreview(root: HTMLElement, resolve: (value: string) =
     document.body.append(dialog); dialog.showModal(); void load();
   };
   root.addEventListener('click', async event => {
-    const target = (event.target as Element)?.closest?.<HTMLElement>('[data-ai-file-preview], [data-ai-file-download], a.ai-file-link');
+    const target = (event.target as Element)?.closest?.<HTMLElement>('[data-ai-file-run], [data-ai-file-preview], [data-ai-file-download], a.ai-file-link');
     if (!target || !root.contains(target)) return;
     const card = target.closest<HTMLElement>('[data-file-url]');
     const file: AiFile = { url: card?.dataset.fileUrl || (target as HTMLAnchorElement).href, name: card?.dataset.fileName || target.textContent?.trim() || '文件', type: card?.dataset.fileType, size: card?.dataset.fileSize ? Number(card.dataset.fileSize) : undefined };
     if (!trusted(file.url) && target.hasAttribute('data-ai-file-download')) return; // External downloads are native links, never credentialed fetches.
     event.preventDefault();
+    if (target.hasAttribute('data-ai-file-run')) {
+      const status = card?.querySelector<HTMLElement>('[role="status"]');
+      if (target.getAttribute('aria-busy') === 'true') return;
+      const task = new AbortController();
+      const cancel = () => task.abort(); binding.signal.addEventListener('abort',cancel,{ once:true });
+      const timeout = setTimeout(cancel,30000);
+      target.setAttribute('aria-busy','true');
+      if (status) { status.hidden = false; status.textContent = '正在启动沙箱预览…'; }
+      try {
+        const blob = await fetchAiFile(file,task.signal,trusted(file.url) ? 'include' : 'omit');
+        const code = await blob.text();
+        if (!binding.signal.aborted) {
+          if (status) { status.hidden = true; status.textContent = ''; }
+          const ext = fileExtension(file.name);
+          openAiCodePreview({ language: ext === 'svg' ? 'svg' : 'html', code, title: file.name, trigger: target, onFixError: options.onFixError });
+        }
+      } catch (error) {
+        if (status) status.textContent = `${error instanceof Error ? error.message : '运行预览失败'}，可点击预览或下载原件。`;
+      } finally { clearTimeout(timeout); binding.signal.removeEventListener('abort',cancel); target.removeAttribute('aria-busy'); }
+      return;
+    }
     if (!target.hasAttribute('data-ai-file-download')) { open(file,target); return; }
     const status = card?.querySelector<HTMLElement>('[role="status"]');
     if (target.getAttribute('aria-busy') === 'true') return;

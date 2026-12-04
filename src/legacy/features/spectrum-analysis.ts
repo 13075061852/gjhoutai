@@ -1,8 +1,9 @@
 import { getLegacyApp, getPublicApp } from '../core/app-context';
 import '../../styles/pages/spectrum-analysis.css';
 import '../../styles/pages/spectrum-mobile.css';
+import '../../styles/pages/spectrum-detail.css';
+import { renderSpectrumDetailEditor, renderSpectrumDetailTag } from './spectrum-detail-markup';
 import { bindDialogBehavior } from '../../utils/dialog';
-import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 import { cloudStorage } from '../../services/cloud-storage';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import { mountSpectrumMobileLayout } from '../../utils/spectrumMobileLayout';
@@ -486,12 +487,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
     const existing = new Set(normalizeTags(form.elements.tags.value));
     if (!existing.has(tag)) {
-      list.insertAdjacentHTML('beforeend', `
-        <button class="spectrum-detail-tag-chip" type="button" data-spectrum-tag-chip="${utils.escapeHtml(tag)}">
-          <span>${utils.escapeHtml(tag)}</span>
-          <i class="ti ti-x" aria-hidden="true"></i>
-        </button>
-      `);
+      list.insertAdjacentHTML('beforeend', renderSpectrumDetailTag(tag));
       syncTagValue(form);
     }
     input.value = '';
@@ -1050,83 +1046,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     .filter(Boolean);
 
   const renderDetail = () => {
-    const item = getActiveItem();
-    if (!item) {
-      refs.detailPanel.innerHTML = `
-        <button class="spectrum-detail-modal-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
-          <i class="ti ti-x" aria-hidden="true"></i>
-        </button>
-        <div class="spectrum-empty-state spectrum-empty-state-compact">
-          <div class="spectrum-empty-icon"><i class="ti ti-file-search" aria-hidden="true"></i></div>
-          <div class="spectrum-empty-title">等待选择图谱</div>
-          <div class="spectrum-empty-text">上传并选择图谱后，这里会显示文件详情。</div>
-        </div>
-      `;
-      return;
-    }
-
-    refs.detailPanel.innerHTML = `
-      <div class="spectrum-detail-body">
-        <div class="spectrum-detail-modal-head">
-          <div>
-            <div class="spectrum-detail-modal-title">图谱详情</div>
-            <div class="spectrum-detail-modal-subtitle">${utils.escapeHtml(item.title)}</div>
-          </div>
-          <button class="spectrum-detail-modal-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
-            <i class="ti ti-x" aria-hidden="true"></i>
-          </button>
-        </div>
-        <form class="spectrum-detail-form" data-spectrum-detail-form>
-          <input name="id" type="hidden" value="${utils.escapeHtml(item.id)}" />
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>图谱名称</span>
-            <input name="title" type="text" value="${utils.escapeHtml(item.title)}" required />
-          </label>
-          <label class="spectrum-detail-field">
-            <span>分类</span>
-            <input name="category" type="text" value="${utils.escapeHtml(item.category || '')}" />
-          </label>
-          <label class="spectrum-detail-field">
-            <span>日期</span>
-            <input name="date" type="date" value="${utils.escapeHtml(item.date || '')}" />
-          </label>
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>标签</span>
-            <input name="tags" type="hidden" value="${utils.escapeHtml(Array.isArray(item.tags) ? item.tags.join('，') : '')}" />
-            <div class="spectrum-detail-tag-editor">
-              <input type="text" data-spectrum-tag-input placeholder="输入标签后按回车添加" />
-              <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="button" data-spectrum-tag-add>添加</button>
-            </div>
-            <div class="spectrum-detail-tag-list" data-spectrum-tag-list>
-              ${(Array.isArray(item.tags) ? item.tags : []).map((tag) => `
-                <button class="spectrum-detail-tag-chip" type="button" data-spectrum-tag-chip="${utils.escapeHtml(tag)}">
-                  <span>${utils.escapeHtml(tag)}</span>
-                  <i class="ti ti-x" aria-hidden="true"></i>
-                </button>
-              `).join('')}
-            </div>
-          </label>
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>备注</span>
-            <textarea name="note" rows="4">${utils.escapeHtml(item.note || '')}</textarea>
-          </label>
-          <div class="spectrum-detail-actions">
-            <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="submit">
-              <i class="ti ti-device-floppy" aria-hidden="true"></i>
-              <span>保存信息</span>
-            </button>
-            <button class="analysis-toolbar-btn" type="button" data-spectrum-ai="${utils.escapeHtml(item.id)}">
-              <i class="ti ti-brain" aria-hidden="true"></i>
-              <span>AI 解读</span>
-            </button>
-            <button class="analysis-toolbar-btn spectrum-danger-btn" type="button" data-spectrum-delete="${utils.escapeHtml(item.id)}">
-              <i class="ti ti-trash" aria-hidden="true"></i>
-              <span>删除图片</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    `;
+    refs.detailPanel.innerHTML = renderSpectrumDetailEditor(getActiveItem());
   };
 
   const updateActions = () => {
@@ -1175,82 +1095,9 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
     const modal = document.createElement('div');
     modal.className = 'spectrum-compact-detail-dialog dialog-overlay';
-    modal.innerHTML = item ? `
+    modal.innerHTML = `
       <div class="spectrum-compact-detail-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="spectrumCompactDetailTitle">
-        <div class="spectrum-detail-modal-head">
-          <div>
-            <div class="spectrum-detail-modal-title" id="spectrumCompactDetailTitle">图谱详情</div>
-          </div>
-          <button class="spectrum-detail-modal-close dialog-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
-            <i class="ti ti-x" aria-hidden="true"></i>
-          </button>
-        </div>
-        <form class="spectrum-detail-form" data-spectrum-detail-form>
-          <input name="id" type="hidden" value="${utils.escapeHtml(item.id)}" />
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>图谱名称</span>
-            <input name="title" type="text" value="${utils.escapeHtml(item.title)}" required />
-          </label>
-          <label class="spectrum-detail-field">
-            <span>分类</span>
-            <input name="category" type="text" value="${utils.escapeHtml(item.category || '')}" />
-          </label>
-          <label class="spectrum-detail-field">
-            <span>日期</span>
-            <input name="date" type="date" value="${utils.escapeHtml(item.date || '')}" />
-          </label>
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>标签</span>
-            <input name="tags" type="hidden" value="${utils.escapeHtml(Array.isArray(item.tags) ? item.tags.join('，') : '')}" />
-            <div class="spectrum-detail-tag-editor">
-              <input type="text" data-spectrum-tag-input placeholder="输入标签后按回车添加" />
-              <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="button" data-spectrum-tag-add>添加</button>
-            </div>
-            <div class="spectrum-detail-tag-list" data-spectrum-tag-list>
-              ${(Array.isArray(item.tags) ? item.tags : []).map((tag) => `
-                <button class="spectrum-detail-tag-chip" type="button" data-spectrum-tag-chip="${utils.escapeHtml(tag)}">
-                  <span>${utils.escapeHtml(tag)}</span>
-                  <i class="ti ti-x" aria-hidden="true"></i>
-                </button>
-              `).join('')}
-            </div>
-          </label>
-          <label class="spectrum-detail-field spectrum-detail-field-full">
-            <span>备注</span>
-            <textarea name="note" rows="4">${utils.escapeHtml(item.note || '')}</textarea>
-          </label>
-          <div class="spectrum-detail-actions">
-            <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="submit">
-              <i class="ti ti-device-floppy" aria-hidden="true"></i>
-              <span>保存信息</span>
-            </button>
-            <button class="analysis-toolbar-btn" type="button" data-spectrum-ai="${utils.escapeHtml(item.id)}">
-              <i class="ti ti-brain" aria-hidden="true"></i>
-              <span>AI 解读</span>
-            </button>
-            <button class="analysis-toolbar-btn spectrum-danger-btn" type="button" data-spectrum-delete="${utils.escapeHtml(item.id)}">
-              <i class="ti ti-trash" aria-hidden="true"></i>
-              <span>删除图片</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    ` : `
-      <div class="spectrum-compact-detail-card dialog-card" role="dialog" aria-modal="true" aria-labelledby="spectrumCompactDetailTitle">
-        <div class="spectrum-detail-modal-head">
-          <div>
-            <div class="spectrum-detail-modal-title" id="spectrumCompactDetailTitle">图谱详情</div>
-            <div class="spectrum-detail-modal-subtitle">等待选择图谱</div>
-          </div>
-          <button class="spectrum-detail-modal-close dialog-close" type="button" data-spectrum-detail-close aria-label="关闭详情">
-            <i class="ti ti-x" aria-hidden="true"></i>
-          </button>
-        </div>
-        <div class="spectrum-empty-state spectrum-empty-state-compact">
-          <div class="spectrum-empty-icon"><i class="ti ti-file-search" aria-hidden="true"></i></div>
-          <div class="spectrum-empty-title">等待选择图谱</div>
-          <div class="spectrum-empty-text">上传并选择图谱后，这里会显示文件详情。</div>
-        </div>
+        ${renderSpectrumDetailEditor(item, true)}
       </div>
     `;
 
@@ -2198,7 +2045,10 @@ import { createTaskQueue } from '../../utils/taskQueue';
       const closeButton = event.target.closest('[data-spectrum-detail-close]');
       if (closeButton) {
         if (state.detailModalOpen) closeDetailModal();
-        else setDetailCollapsed(true);
+        else {
+          setDetailCollapsed(true);
+          refs.toggleDetailBtn?.focus();
+        }
         return;
       }
 
@@ -2223,19 +2073,6 @@ import { createTaskQueue } from '../../utils/taskQueue';
         return;
       }
 
-      const aiButton = event.target.closest('[data-spectrum-ai]');
-      if (aiButton) {
-        const id = aiButton.getAttribute('data-spectrum-ai') || '';
-        const item = state.items.find((entry) => entry.id === id) || getActiveItem();
-        if (item) {
-          const tags = Array.isArray(item.tags) && item.tags.length ? `，标签：${item.tags.join('、')}` : '';
-          const meta = [item.spectrumType || '', item.category || '', item.date || ''].filter(Boolean).join(' · ');
-          const prompt = `请读取并解读图谱「${item.title || id}」（记录 ID：${item.id}${meta ? `，登记信息：${meta}` : ''}${tags}），先核验图像坐标轴与真实谱图类型，再解读关键特征峰/热转变指标，并关联查询对应型号的物性记录。`;
-          void openAiAnalysisWithPrompt(prompt);
-        }
-        return;
-      }
-
       const deleteButton = event.target.closest('[data-spectrum-delete]');
       if (deleteButton) {
         openDeleteDialog(deleteButton.getAttribute('data-spectrum-delete'));
@@ -2243,7 +2080,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     });
 
     refs.detailPanel?.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
+      if (event.key !== 'Enter' || event.isComposing) return;
       const input = event.target.closest('[data-spectrum-tag-input]');
       if (!input) return;
       event.preventDefault();
@@ -2281,20 +2118,6 @@ import { createTaskQueue } from '../../utils/taskQueue';
         return;
       }
 
-      const aiButton = event.target.closest('[data-spectrum-ai]');
-      if (aiButton && refs.detailModal.contains(aiButton)) {
-        const id = aiButton.getAttribute('data-spectrum-ai') || '';
-        const item = state.items.find((entry) => entry.id === id) || getActiveItem();
-        if (item) {
-          closeDetailModal();
-          const tags = Array.isArray(item.tags) && item.tags.length ? `，标签：${item.tags.join('、')}` : '';
-          const meta = [item.spectrumType || '', item.category || '', item.date || ''].filter(Boolean).join(' · ');
-          const prompt = `请读取并解读图谱「${item.title || id}」（记录 ID：${item.id}${meta ? `，登记信息：${meta}` : ''}${tags}），先核验图像坐标轴与真实谱图类型，再解读关键特征峰/热转变指标，并关联查询对应型号的物性记录。`;
-          void openAiAnalysisWithPrompt(prompt);
-        }
-        return;
-      }
-
       const deleteButton = event.target.closest('[data-spectrum-delete]');
       if (deleteButton && refs.detailModal.contains(deleteButton)) {
         openDeleteDialog(deleteButton.getAttribute('data-spectrum-delete'));
@@ -2313,7 +2136,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
         closeDetailModal();
         return;
       }
-      if (event.key !== 'Enter') return;
+      if (event.key !== 'Enter' || event.isComposing) return;
       const input = event.target.closest('[data-spectrum-tag-input]');
       if (!input || !refs.detailModal.contains(input)) return;
       event.preventDefault();
@@ -2327,14 +2150,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
       if (!form || !refs.detailModal.contains(form)) return;
       event.preventDefault();
       syncTagValue(form);
-      const updated = saveDetailForm(form, { skipRender: true });
-      if (!updated) return;
-      const subtitle = refs.detailModal.querySelector('.spectrum-detail-modal-subtitle');
-      const imageButton = refs.detailModal.querySelector('[data-spectrum-preview]');
-      const image = refs.detailModal.querySelector('.spectrum-compact-detail-image img');
-      if (subtitle) subtitle.textContent = updated.title;
-      if (imageButton) imageButton.setAttribute('aria-label', `放大查看 ${updated.title}`);
-      if (image) image.alt = updated.title;
+      if (!saveDetailForm(form, { skipRender: true })) return;
       renderGallery();
       renderFilters();
       updateActions();

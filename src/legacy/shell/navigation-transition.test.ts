@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
+import { workspaceSidebarMarkup } from './workspace-markup';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), ready: vi.fn(), preload: vi.fn(), paint: vi.fn(),
@@ -50,7 +52,40 @@ beforeEach(async () => {
   mocks.paint.mockResolvedValue(undefined);
   await import('./navigation');
 });
-afterEach(() => { app.navigation?.cleanup(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
+afterEach(() => {
+  app.navigation?.cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete document.documentElement.dataset.sidebarCollapsed;
+  document.body.innerHTML = '';
+});
+
+describe('desktop sidebar', () => {
+  it('toggles immediately in both directions without changing the fading label', async () => {
+    vi.stubGlobal('innerWidth', 1192);
+    app.refs.shell.insertAdjacentHTML('afterbegin', workspaceSidebarMarkup);
+    const toggle = document.querySelector<HTMLButtonElement>('#sidebarToggle')!;
+    app.refs.sidebarToggle = toggle;
+    app.refs.groupToggles = [];
+    app.constants.SIDEBAR_STATE_KEY = 'sidebar-collapsed';
+    await app.navigation.init();
+
+    toggle.click();
+    expect(app.refs.shell.classList.contains('sidebar-collapsed')).toBe(true);
+    expect(document.documentElement.dataset.sidebarCollapsed).toBe('1');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-label')).toBe('展开侧边栏');
+    expect(toggle.textContent).toBe('收起侧边栏');
+    expect(setCloudBackedLocalStorageItem).toHaveBeenLastCalledWith('sidebar-collapsed', '1');
+
+    toggle.click();
+    expect(app.refs.shell.classList.contains('sidebar-collapsed')).toBe(false);
+    expect(document.documentElement.dataset.sidebarCollapsed).toBe('0');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-label')).toBe('收起侧边栏');
+    expect(setCloudBackedLocalStorageItem).toHaveBeenLastCalledWith('sidebar-collapsed', '0');
+  });
+});
 
 describe('responsive page navigation', () => {
   it('updates the destination immediately, paints loading before init, and waits for the actual data', async () => {

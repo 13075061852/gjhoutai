@@ -1,3 +1,4 @@
+    @media (max-width: 980px){
     :is(.shell.sidebar-collapsed, html[data-sidebar-collapsed="1"] .shell) .sidebar-top{
       justify-content:flex-start;
       padding:10px 14px;
@@ -64,6 +65,7 @@
       margin:0;
     }
     :is(.shell.sidebar-collapsed, html[data-sidebar-collapsed="1"] .shell) .sidebar-toggle .toggle-icon .ti{font-size:14px;line-height:1}
+    }
     @media (max-width: 1200px){
       .assistant{display:none}
       .config-layout{grid-template-columns:1fr}

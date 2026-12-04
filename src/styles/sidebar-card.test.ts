@@ -17,6 +17,16 @@ describe('floating sidebar card', () => {
     expect(sidebar).toContain('border-radius: 10px');
     expect(sidebar).toContain('overflow: hidden');
   });
+  it('animates just the desktop width and keeps text mounted for the fade', () => {
+    const desktop = css.slice(css.indexOf('/* The desktop rail'), css.indexOf('/* Keep the existing tablet rail'));
+    expect(desktop).toContain('flex: 0 0 auto');
+    expect(desktop).toContain('transition: width var(--sidebar-duration) var(--sidebar-ease)');
+    expect(desktop).toContain('transition: opacity 140ms');
+    expect(desktop).toContain('opacity: 0');
+    expect(desktop).not.toContain('display: none');
+    expect(desktop).toContain('prefers-reduced-motion: reduce');
+    expect(desktop).toContain('html[data-reduced-motion="1"]');
+  });
   it('restores the edge-to-edge phone drawer and keeps it completely offscreen when closed', () => {
     const mobile = css.slice(css.indexOf('/* Phones retain the edge-to-edge drawer;')).split('@media (max-width: 600px)')[0];
     expect(mobile).toContain('@media (max-width: 720px)');

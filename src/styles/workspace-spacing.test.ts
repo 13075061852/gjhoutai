@@ -37,6 +37,14 @@ describe('workspace spacing contracts', () => {
     expect(css).toContain('.spectrum-workbench.is-detail-collapsed .spectrum-detail-panel {\n    visibility: hidden;');
   });
 
+  it('aligns the three desktop spectrum panel headers on one border-box row', () => {
+    const headers = css.match(/@media \(min-width: 1201px\) \{[^}]*:is\(\.spectrum-filter-head, \.spectrum-gallery-head, \.spectrum-editor-head\) \{([^}]+)\}/)?.[1] || '';
+    expect(headers).toContain('box-sizing: border-box;');
+    expect(headers).toContain('height: 64px;');
+    expect(headers).toContain('padding: 0 var(--workspace-panel-pad);');
+    expect(headers).toContain('align-items: center;');
+  });
+
   it('contains spectrum search content and uses only one selected mode background', () => {
     expect(css).toContain('.spectrum-search { position: relative; isolation: isolate; overflow: hidden; }');
     expect(css).toContain('.spectrum-search input { flex: 1 1 0; width: 0; min-width: 0; }');

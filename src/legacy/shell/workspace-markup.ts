@@ -30,7 +30,7 @@ export const workspaceSidebarMarkup = `
     <div class="sidebar-mobile-actions" data-sidebar-mobile-actions></div>
   </nav>
   <div class="sidebar-footer">
-    <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-expanded="true" aria-label="收起侧边栏"><span class="toggle-icon"><i class="ti ti-chevron-left" aria-hidden="true"></i></span><span class="sidebar-toggle-label">收起导航</span></button>
+    <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-expanded="true" aria-label="收起侧边栏"><span class="toggle-icon"><i class="ti ti-chevron-left" aria-hidden="true"></i></span><span class="sidebar-toggle-label" aria-hidden="true">收起侧边栏</span></button>
   </div>
 </aside>`;
 

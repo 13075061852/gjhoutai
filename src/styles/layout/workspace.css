@@ -192,6 +192,15 @@
 .app .shell .spectrum-selected-meta { grid-column: 1 / -1; grid-row: 2; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 10px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .app .shell .spectrum-selected-remove { grid-column: 2; grid-row: 1; align-self: start; width: 24px; height: 24px; border-radius: 4px; }
 @media (min-width: 1201px) {
+  /* One border-box row aligns all three panel dividers regardless of control height. */
+  .app .shell .spectrum-workbench :is(.spectrum-filter-head, .spectrum-gallery-head, .spectrum-editor-head) {
+    box-sizing: border-box;
+    height: 64px;
+    min-height: 64px;
+    padding: 0 var(--workspace-panel-pad);
+    align-items: center;
+  }
+  .app .shell .spectrum-workbench .spectrum-gallery-head { flex-wrap: nowrap; }
   /* Collapsing keeps the third track and shrinks it to zero so the panel can animate. */
   .app .shell .spectrum-workbench { grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) clamp(250px, 18vw, 320px); }
   .app .shell .spectrum-workbench.is-detail-collapsed { grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) 0px; }
@@ -208,13 +217,53 @@
   .app .shell .spectrum-page { height: 100%; }
   .app .shell .spectrum-workbench.is-detail-collapsed { gap: var(--workspace-panel-gap); }
 }
-/* Collapsed rail retains a full-size target and accessible page names. */
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) :is(.workspace-nav-caption, .workspace-footnote) { display: none; }
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-top { padding-inline: 18px; }
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .brand { grid-template-columns: 36px 0; }
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-scroll > .sidebar-section { padding: 0; margin: 0 0 4px; border: 0; gap: 4px; }
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-scroll > .sidebar-section:last-of-type { margin-bottom: 0; }
-:is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .nav-item { border-radius: 7px; }
+/* The desktop rail changes just one layout dimension; icons and row spacing stay put. */
+@media (min-width: 981px) {
+  .app .shell .sidebar {
+    --sidebar-duration: 280ms;
+    --sidebar-ease: cubic-bezier(.4, 0, .2, 1);
+    --sidebar-label-delay: 80ms;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: none;
+    transition: width var(--sidebar-duration) var(--sidebar-ease);
+  }
+  .app .shell .sidebar-top { padding-inline: 18px; }
+  .app .shell .brand { grid-template-columns: 36px max-content; transition: none; }
+  .app .shell .nav-main { grid-template-columns: 42px max-content; }
+  .app .shell .sidebar-toggle { grid-template-columns: 40px max-content; }
+  .app .shell .sidebar :is(.brand-title, .nav-text, .sidebar-toggle-label, .sidebar-search input) {
+    transition: opacity 140ms ease-out var(--sidebar-label-delay), transform 160ms ease-out var(--sidebar-label-delay);
+  }
+  .app .shell .sidebar-toggle .toggle-icon { transition: transform var(--sidebar-duration) var(--sidebar-ease); }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar {
+    --sidebar-label-delay: 0ms;
+  }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar :is(.brand-title, .nav-text, .sidebar-toggle-label, .sidebar-search input) {
+    opacity: 0;
+    transform: translateX(-6px);
+    pointer-events: none;
+    transition-duration: 100ms, 120ms;
+  }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-search { cursor: pointer; padding-inline: 14px 0; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-search input { visibility: hidden; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-toggle .toggle-icon { transform: rotate(180deg); }
+  html[data-reduced-motion="1"] .app .shell :is(.sidebar, .sidebar :is(.brand-title, .nav-text, .sidebar-toggle-label, .sidebar-search input, .toggle-icon)) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app .shell :is(.sidebar, .sidebar :is(.brand-title, .nav-text, .sidebar-toggle-label, .sidebar-search input, .toggle-icon)) { transition: none; }
+  }
+}
+/* Keep the existing tablet rail and phone drawer layouts. */
+@media (max-width: 980px) {
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) :is(.workspace-nav-caption, .workspace-footnote) { display: none; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-top { padding-inline: 18px; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .brand { grid-template-columns: 36px 0; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-scroll > .sidebar-section { padding: 0; margin: 0 0 4px; border: 0; gap: 4px; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .sidebar-scroll > .sidebar-section:last-of-type { margin-bottom: 0; }
+  :is(html[data-sidebar-collapsed="1"] .app .shell, .app .shell.sidebar-collapsed) .nav-item { border-radius: 7px; }
+}
 /* Desktop/tablet navigate with the sidebar; remove the entire redundant top row. */
 @media (min-width: 721px) {
   .app .shell { --topbar: 0px; }

@@ -27,7 +27,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   let navigationGlobalListenersBound = false;
   const DEFAULT_PAGE_ID = 'property-analysis';
   const NAV_GROUP_STATE_KEY = 'sidebar-expanded-groups';
-  const SIDEBAR_TRANSITION_MS = 520;
   const MAX_RECENT_PAGES = 8;
 
   const clearCollapsedNavFlyoutTimer = () => {
@@ -236,8 +235,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     if (!refs.sidebarToggle) return;
     refs.sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
     refs.sidebarToggle.setAttribute('aria-label', collapsed ? '展开侧边栏' : '收起侧边栏');
-    const label = refs.sidebarToggle.querySelector('.sidebar-toggle-label');
-    if (label) label.textContent = collapsed ? '展开侧边栏' : '收起侧边栏';
   };
 
   const updateMobileMenuToggle = () => {
@@ -254,22 +251,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     removeCollapsedNavFlyout();
     updateMobileMenuToggle();
     if (window.innerWidth <= 720) updateSidebarToggle(!open);
-  };
-
-  const runSidebarTransition = (direction = '') => {
-    if (!refs.shell) return;
-    const animations = PublicApp?.animations;
-    animations?.addClass?.(refs.shell, 'sidebar-transitioning') ?? refs.shell.classList.add('sidebar-transitioning');
-    refs.shell.classList.toggle('sidebar-expanding', direction === 'expand');
-    refs.shell.classList.toggle('sidebar-collapsing', direction === 'collapse');
-    animations?.clearDelay?.(refs.sidebarTransitionTimer) ?? window.clearTimeout(refs.sidebarTransitionTimer);
-    const clearTransitionState = () => {
-      animations?.removeClass?.(refs.shell, 'sidebar-transitioning') ?? refs.shell?.classList.remove('sidebar-transitioning');
-      refs.shell?.classList.remove('sidebar-expanding');
-      refs.shell?.classList.remove('sidebar-collapsing');
-    };
-    refs.sidebarTransitionTimer = animations?.schedule?.(SIDEBAR_TRANSITION_MS, clearTransitionState)
-      ?? window.setTimeout(clearTransitionState, SIDEBAR_TRANSITION_MS);
   };
 
   const getNavLabel = (button) => {
@@ -872,8 +853,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       refs.sidebarToggle.addEventListener('click', () => {
         if (window.innerWidth <= 720) { setMobileSidebarOpen(false); return; }
         if (window.innerWidth <= 980) return;
-        const willCollapse = !refs.shell?.classList.contains('sidebar-collapsed');
-        runSidebarTransition(willCollapse ? 'collapse' : 'expand');
         const collapsed = refs.shell?.classList.toggle('sidebar-collapsed');
         if (!collapsed) {
           removeCollapsedNavFlyout();
@@ -890,7 +869,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
         if (!refs.shell?.classList.contains('sidebar-collapsed')) return;
         event.preventDefault();
         event.stopPropagation();
-        runSidebarTransition('expand');
         refs.shell.classList.remove('sidebar-collapsed');
         removeCollapsedNavFlyout();
         setCloudBackedLocalStorageItem(constants.SIDEBAR_STATE_KEY, '0');

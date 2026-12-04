@@ -198,26 +198,6 @@
       overflow:hidden;
       transition:opacity .22s ease, transform .34s var(--sidebar-ease);
     }
-    .shell.sidebar-collapsing .brand-title,
-.shell.sidebar-collapsing .section-label,
-.shell.sidebar-collapsing .sidebar-toggle-label,
-.shell.sidebar-collapsing .sidebar-search input{
-      opacity:0;
-      transform:translateX(-6px);
-      pointer-events:none;
-    }
-    .shell.sidebar-collapsing .nav-text{
-      opacity:0;
-      transform:translateX(-6px);
-      pointer-events:none;
-    }
-    .shell.sidebar-expanding .brand-title,
-.shell.sidebar-expanding .section-label,
-.shell.sidebar-expanding .sidebar-toggle-label,
-.shell.sidebar-expanding .nav-text,
-.shell.sidebar-expanding .sidebar-search input{
-      transition-delay:.08s;
-    }
     .sidebar-flyout{
       position:fixed;
       z-index:50;
@@ -271,16 +251,6 @@
         transform:translate3d(0, 0, 0) scale(1);
       }
     }
-    @media (prefers-reduced-motion: reduce){
-      .shell.sidebar-transitioning .brand-title,
-.shell.sidebar-transitioning .section-label,
-.shell.sidebar-transitioning .sidebar-toggle-label,
-.shell.sidebar-transitioning .nav-text,
-.shell.sidebar-transitioning .sidebar-search input{
-        transform:none;
-      }
-    }
-
     /* ======================================================================
        Flat navigation refresh
        ====================================================================== */

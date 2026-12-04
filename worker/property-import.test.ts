@@ -50,6 +50,22 @@ describe('single-request workbook import', () => {
     expect(await (await handlePropertyImport(new Request(url), f.env, 'user')).json()).toEqual({ unchanged: false });
   });
 
+  it('requires a fresh import of identical bytes when the saved data lacks column order', async () => {
+    const f = fixture();
+    await handlePropertyImport(formRequest(), f.env, 'user');
+    const format = 'excel-column-order-v1';
+    const check = async () => {
+      const url = `https://example/api/property-data/import?sha256=${await hash('original workbook')}&fileName=test.xlsx&format=${format}`;
+      return (await handlePropertyImport(new Request(url), f.env, 'user')).json();
+    };
+    expect(await check()).toEqual({ unchanged: false });
+    const updated = { sheets: { ...data.sheets, columnOrder: { 测试: ['型号'] } } };
+    const response = await handlePropertyImport(formRequest(new Blob([JSON.stringify(updated)], { type: 'application/json' })), f.env, 'user');
+    expect(response.status).toBe(200);
+    expect(JSON.parse(f.row.data_json)).toEqual(updated);
+    expect(await check()).toEqual({ unchanged: true, format });
+  });
+
   it('does not skip when the original backup has disappeared', async () => {
     const f = fixture();
     await handlePropertyImport(formRequest(), f.env, 'user');

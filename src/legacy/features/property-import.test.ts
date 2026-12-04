@@ -20,7 +20,11 @@ const workbook = { project: { sheetNames: ['测试'], activeSheetName: '测试' 
 
 async function setup() {
   vi.resetModules();
-  document.body.innerHTML = '<button id="analysisImportExcelBtn"></button><input id="analysisExcelInput" type="file"><span id="analysisImportStatus"></span>';
+  document.body.innerHTML = `
+    <button id="analysisImportExcelBtn"></button><input id="analysisExcelInput" type="file"><span id="analysisImportStatus"></span>
+    <input id="analysisSearchInput"><button id="analysisSelectAllBtn"><span></span></button><span id="analysisSelectionMeta"></span>
+    <div id="analysisSheetTabs"></div><button id="analysisSortToggle"></button><div id="analysisTableWrap"></div>
+  `;
   window.GJHApp = { constants: {}, utils: { escapeHtml: (v: unknown) => String(v ?? '') } } as any;
   window.XLSX = XLSX;
   vi.mocked(cloudStorage.getPropertyData).mockResolvedValue({ data: workbook, sourceFileName: 'old.xlsx' });
@@ -53,6 +57,105 @@ describe('fast property import', () => {
     expect(data.sheets.raw.测试[0].型号).toBe('A');
     expect(data.sheets.raw.测试[0].熔指).toBe(10);
     expect(data.sheets.merged).toBeUndefined();
+  });
+
+  it('renders each sheet in Excel column order after a JSON round trip, independently of row sorting', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    const w = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(w, XLSX.utils.aoa_to_sheet([
+      ['型号', '批次', '熔指测试温度', '熔指', '拉伸强度\n[Mpa]', '冲击强度[KJ/M2]', '冲击强度[KJ/M2]', 'T1[3.2mm]', '空参数'],
+      ['A', 'B1', '250°', 31.9, 142, 8.1, 8, 0],
+      ['C', 'B2', '260°', 19.1, 145, 7.1, 7, 0],
+    ]), 'PBT阻燃');
+    XLSX.utils.book_append_sheet(w, XLSX.utils.aoa_to_sheet([
+      ['型号', '批次', '熔指测试温度', 'T1[3.2mm]', '熔指', '自定义参数'],
+      ['D', 'B3', '260°', 0, 20.3, 12],
+    ]), 'PET阻燃');
+    const data = await app.parseExcelWorkbook({ name: 'order.xlsx', size: 1, arrayBuffer: async () => XLSX.write(w, { type: 'array', bookType: 'xlsx' }) });
+    expect(data.sheets.columnOrder.PBT阻燃).toEqual([
+      '型号', '批次', '熔指测试温度', '熔指', '拉伸强度 [Mpa]', '冲击强度[KJ/M²]', 'T1[3.2mm]', '空参数',
+    ]);
+    expect(data.sheets.raw.PBT阻燃[0]['冲击强度[KJ/M²]']).toEqual([8.1, 8]);
+    vi.mocked(cloudStorage.getPropertyData).mockResolvedValue({ data: JSON.parse(JSON.stringify(data)), sourceFileName: 'order.xlsx' });
+    await app.init();
+
+    const headers = () => [...document.querySelectorAll('#analysisTableWrap th')].map(th => th.textContent);
+    const models = () => [...document.querySelectorAll('#analysisTableWrap tbody tr td:first-child .analysis-cell-main')].map(td => td.textContent);
+    const pbtHeaders = ['型号', '批次', '熔指测试温度', '熔指(g/10min)', '拉伸强度 [Mpa]', '冲击强度[KJ/M²]', 'T1[3.2mm]'];
+    expect(headers()).toEqual(pbtHeaders);
+    expect(models()).toEqual(['C', 'A']);
+    document.querySelector<HTMLButtonElement>('#analysisSortToggle')?.click();
+    expect(headers()).toEqual(pbtHeaders);
+    expect(models()).toEqual(['A', 'C']);
+    document.querySelector<HTMLButtonElement>('[data-sheet-name="PET阻燃"]')?.click();
+    expect(headers()).toEqual(['型号', '批次', '熔指测试温度', 'T1[3.2mm]', '熔指(g/10min)', '自定义参数']);
+    document.querySelector<HTMLButtonElement>('[data-sheet-name="__all_property_sheets__"]')?.click();
+    expect(headers()).toEqual([...pbtHeaders, '自定义参数']);
+  });
+
+  it('excludes test-board rows and header order only from the combined view', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    const data = {
+      project: { sheetNames: ['测试板', 'PBT阻燃'], activeSheetName: '测试板' },
+      sheets: {
+        raw: {
+          测试板: [{ 型号: 'ONLY-TEST', 批次: 'TEST-1', 日期: '2026/12/3' }],
+          PBT阻燃: [{ 型号: 'PBT-1', 批次: 'B1', 熔指: 12 }],
+        },
+        columnOrder: { 测试板: ['日期', '批次', '型号'], PBT阻燃: ['型号', '批次', '熔指'] },
+      },
+    };
+    vi.mocked(cloudStorage.getPropertyData).mockResolvedValue({ data, sourceFileName: 'workbook.xlsx' });
+    await app.init();
+
+    const headers = () => [...document.querySelectorAll('#analysisTableWrap th')].map(th => th.textContent);
+    const rows = () => document.querySelector('#analysisTableWrap tbody')?.textContent;
+    expect(rows()).toContain('ONLY-TEST');
+    document.querySelector<HTMLButtonElement>('[data-sheet-name="__all_property_sheets__"]')?.click();
+    expect(headers()).toEqual(['型号', '批次', '熔指(g/10min)']);
+    expect(rows()).not.toContain('ONLY-TEST');
+    expect(rows()).toContain('PBT-1');
+    document.querySelector<HTMLButtonElement>('#analysisSelectAllBtn')?.click();
+    expect(document.querySelector('#analysisSelectionMeta')?.textContent).toBe('已选 1 条');
+
+    const search = document.querySelector<HTMLInputElement>('#analysisSearchInput')!;
+    search.value = 'ONLY-TEST';
+    search.dispatchEvent(new Event('input'));
+    expect(document.querySelector('#analysisTableWrap')?.textContent).toContain('没有找到匹配数据');
+    document.querySelector<HTMLButtonElement>('[data-sheet-name="测试板"]')?.click();
+    expect(rows()).toContain('ONLY-TEST');
+    expect(cloudStorage.putPropertyData).not.toHaveBeenCalled();
+  });
+
+  it('orders legacy PBT columns by the template without reimporting the workbook or renaming its keys', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    const first = {
+      型号: '320G6-B15', 批次: 'A612033', 熔指: [19.1, 20.3, 19.7], '冲击强度[KJ/M²]': [8.1, 8, 7.1, 7, 7.5],
+      'T1[3.2mm]': [0, 0, 0], 'T2[3.2mm]': [0, 0, 0], 熔指测试温度: '260°',
+      '拉伸强度 [Mpa]': [145, 141, 143], '断裂伸长率 [%]': [1.97, 1.74, 1.89],
+      '弯曲强度 [Mpa]': [214, 214, 212], '弯曲模量 [Mpa]': [9457, 9709, 9623], 自定义甲: 5,
+    };
+    const legacy = {
+      project: { sheetNames: ['PBT阻燃'], activeSheetName: 'PBT阻燃' },
+      sheets: { raw: { PBT阻燃: [first, { 型号: '320G6-B26', 批次: 'A612032', 自定义乙: 8 }] } },
+    };
+    vi.mocked(cloudStorage.getPropertyData).mockResolvedValue({ data: legacy, sourceFileName: 'legacy.xlsx' });
+    await app.init();
+    const headers = () => [...document.querySelectorAll('#analysisTableWrap th')].map(th => th.textContent);
+    const expected = [
+      '型号', '批次', '熔指测试温度', '熔指(g/10min)', '拉伸强度 [Mpa]', '断裂伸长率 [%]',
+      '弯曲强度 [Mpa]', '弯曲模量 [Mpa]', '冲击强度[KJ/M²]', 'T1[3.2mm]', 'T2[3.2mm]', '自定义甲', '自定义乙',
+    ];
+    expect(headers()).toEqual(expected);
+    document.querySelector<HTMLButtonElement>('#analysisSortToggle')?.click();
+    expect(headers()).toEqual(expected);
+    const firstRow = document.querySelectorAll('#analysisTableWrap tbody tr:first-child td');
+    expect(firstRow[2]?.textContent?.trim()).toBe('260°');
+    expect(firstRow[4]?.textContent).toContain('[145] [141] [143]');
+    expect(cloudStorage.putPropertyData).not.toHaveBeenCalled();
   });
 
   it('saves and backs up once, prevents duplicate imports, and does not download the workbook again', async () => {

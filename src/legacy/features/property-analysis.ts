@@ -54,7 +54,7 @@ import {
     灰份: '灰份(%)',
   };
 
-  const COLUMN_PRIORITY = [
+  const CORE_PROPERTY_COLUMNS = [
     '型号',
     '批次',
     '测试温度',
@@ -64,16 +64,32 @@ import {
     '弯曲强度[Mpa]',
     '弯曲模量[Mpa]',
     IMPACT_STRENGTH_METRIC_KEY,
-    '灰份',
-    '灼热丝[1.6mm]',
-    '灼热丝[0.8mm]',
-    '漏电起痕(CTI)',
+  ];
+  const FLAME_TIME_COLUMNS = [
     'T1[3.2mm]',
     'T2[3.2mm]',
     'T1[1.6mm]',
     'T2[1.6mm]',
     'T1[0.8mm]',
     'T2[0.8mm]',
+  ];
+  const COLUMN_PRIORITY = [
+    ...CORE_PROPERTY_COLUMNS,
+    '灰份',
+    '灼热丝[1.6mm]',
+    '灼热丝[0.8mm]',
+    '漏电起痕(CTI)',
+    ...FLAME_TIME_COLUMNS,
+  ];
+  const LEGACY_WORKSHEET_COLUMNS = [
+    ...CORE_PROPERTY_COLUMNS,
+    ...FLAME_TIME_COLUMNS,
+    '灼热丝[3.2mm]',
+    '灼热丝[1.6mm]',
+    '灼热丝[0.8mm]',
+    '灼热丝',
+    '漏电起痕(CTI)',
+    '灰份',
   ];
   const SEARCH_KEYS = ['型号', '批次'];
   const METRIC_COLUMNS = [
@@ -107,7 +123,13 @@ import {
     .replace(/[（]/g, '(')
     .replace(/[）]/g, ')')
     .toLowerCase();
-  const REPORT_METRIC_ALIAS_MAP = new Map(
+  const getLegacyColumnIdentity = (key: string) => {
+    const identity = normalizeMetricHeaderIdentity(key).replace(/\[|［/g, '(').replace(/\]|］/g, ')');
+    if (identity === '熔指测试温度' || identity === '测试温度(℃)' || identity === '熔指测试温度(℃)') return '测试温度';
+    return identity;
+  };
+  const legacyColumnRank = new Map(LEGACY_WORKSHEET_COLUMNS.map((key, index) => [getLegacyColumnIdentity(key), index]));
+  const REPORT_METRIC_ALIAS_MAP = new Map<string, string>(
     Object.entries(REPORT_METRIC_ALIASES).flatMap(([key, aliases]) => (
       aliases.map((alias) => [normalizeMetricHeaderIdentity(alias), key])
     ))
@@ -425,7 +447,7 @@ import {
 
   const getWorksheetRows = (worksheet) => {
     const range = window.XLSX.utils.decode_range(worksheet['!ref'] || 'A1:A1');
-    const rows: any[] = [];
+    const rows: unknown[][] = [];
 
     for (let rowIndex = range.s.r; rowIndex <= range.e.r; rowIndex += 1) {
       const row = [];
@@ -463,10 +485,7 @@ import {
     return next;
   };
 
-  const parseWorksheetRows = (rows) => {
-    if (!Array.isArray(rows) || !rows.length) return [];
-
-    const headers = (rows[0] || []).map((value, index) => normalizeHeaderName(value, index));
+  const parseWorksheetRows = (rows: unknown[][], headers: string[]) => {
     const records: any[] = [];
     let current: any = null;
 
@@ -525,14 +544,18 @@ import {
       raw: true,
     });
 
-    const sheetNames = workbook.SheetNames || [];
-    const raw = {};
-
-    sheetNames.forEach((sheetName) => {
-      const worksheet = workbook.Sheets[sheetName];
-      const rows = getWorksheetRows(worksheet);
-      raw[sheetName] = parseWorksheetRows(rows);
+    const sheetNames: string[] = workbook.SheetNames || [];
+    const parsedSheets = sheetNames.map((sheetName) => {
+      const rows = getWorksheetRows(workbook.Sheets[sheetName]);
+      const headers = (rows[0] || []).map(normalizeHeaderName);
+      return {
+        sheetName,
+        records: parseWorksheetRows(rows, headers),
+        columns: [...new Set(headers.filter((header) => !isPlaceholderColumn(header)))],
+      };
     });
+    const raw = Object.fromEntries(parsedSheets.map(({ sheetName, records }) => [sheetName, records]));
+    const columnOrder = Object.fromEntries(parsedSheets.map(({ sheetName, columns }) => [sheetName, columns]));
 
     const activeSheetName = sheetNames.find((name) => normalizeRows(raw[name]).length) || sheetNames[0] || '';
 
@@ -546,7 +569,7 @@ import {
         activeSheetName,
         exportedAt: new Date().toISOString(),
       },
-      sheets: { raw },
+      sheets: { raw, columnOrder },
       currentView: {
         processedData: activeSheetName ? normalizeRows(raw[activeSheetName]) : [],
         compareItems: [],
@@ -2191,6 +2214,8 @@ import {
     return names.filter((name) => hasRowsForSheet(data, name));
   };
 
+  const getCombinedSheetNames = (data) => getSheetNames(data).filter((name) => name.trim() !== '测试板');
+
   const getActiveSheet = (data) => {
     const names = getSheetNames(data);
     if (state.activeSheet === ALL_PROPERTY_SHEETS_KEY && names.length) return ALL_PROPERTY_SHEETS_KEY;
@@ -2205,7 +2230,7 @@ import {
 
   const getRowsForSheet = (sheetName) => {
     if (sheetName === ALL_PROPERTY_SHEETS_KEY) {
-      return getSheetNames(state.data).flatMap((name) => getRowsForSheet(name));
+      return getCombinedSheetNames(state.data).flatMap((name) => getRowsForSheet(name));
     }
 
     const rows = normalizeRows(state.data?.sheets?.raw?.[sheetName]);
@@ -2303,26 +2328,33 @@ import {
     render();
   };
 
-  const getColumns = (rows) => {
-    const seen = new Set();
-    const columns = [];
-
-    COLUMN_PRIORITY.forEach((key) => {
-      if (!rows.some((row) => hasMeaningfulValue(row?.[key]))) return;
-      seen.add(key);
-      columns.push(key);
+  const getSheetColumnOrder = (sheetName) => {
+    const names = sheetName === ALL_PROPERTY_SHEETS_KEY ? getCombinedSheetNames(state.data) : [sheetName];
+    const order = names.flatMap((name) => {
+      const columns = state.data?.sheets?.columnOrder?.[name];
+      return Array.isArray(columns) ? columns.filter((key) => typeof key === 'string') : [];
     });
+    return order.length ? order : null;
+  };
 
+  const getColumns = (rows, preferredOrder: string[] | null = COLUMN_PRIORITY) => {
+    const available = new Set<string>();
     rows.forEach((row) => {
-      Object.keys(row).forEach((key) => {
-        if (key === '__rowKey' || seen.has(key) || isPlaceholderColumn(key)) return;
-        if (!rows.some((item) => hasMeaningfulValue(item?.[key]))) return;
-        seen.add(key);
-        columns.push(key);
+      Object.entries(row).forEach(([key, value]) => {
+        if (key !== '__rowKey' && !available.has(key) && !isPlaceholderColumn(key) && hasMeaningfulValue(value)) {
+          available.add(key);
+        }
       });
     });
 
-    return columns;
+    if (preferredOrder) {
+      return [...new Set([...preferredOrder.filter((key) => available.has(key)), ...available])];
+    }
+
+    // Older cloud records did not store the Excel header order. Match known template
+    // columns despite whitespace and bracket differences, without changing stored keys.
+    const rank = (key: string) => legacyColumnRank.get(getLegacyColumnIdentity(key)) ?? LEGACY_WORKSHEET_COLUMNS.length;
+    return [...available].sort((a, b) => rank(a) - rank(b));
   };
 
   const formatHeader = (key) => HEADER_LABELS[key] || key;
@@ -2409,8 +2441,9 @@ import {
 
     const sheetName = getActiveSheet(state.data);
     const allRows = getRowsForSheet(sheetName);
-    const filteredRows = sortRows(filterRows(allRows));
-    const columns = getColumns(filteredRows.length ? filteredRows : allRows);
+    const matchingRows = filterRows(allRows);
+    const columns = getColumns(matchingRows.length ? matchingRows : allRows, getSheetColumnOrder(sheetName));
+    const filteredRows = sortRows(matchingRows);
     const { rows, currentPage, totalPages } = paginateRows(filteredRows);
 
     state.page = currentPage;

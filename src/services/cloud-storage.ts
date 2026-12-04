@@ -1,5 +1,6 @@
 import { parseJsonMaybe } from '../utils/json';
 import { fetchWithTimeout, UPLOAD_FETCH_TIMEOUT_MS } from '../utils/fetch';
+import { getPropertyImportFormat } from '../utils/property-import-format';
 
 const API_BASE = String(import.meta.env.VITE_STORAGE_API_BASE || '').replace(/\/+$/, '');
 
@@ -46,12 +47,19 @@ export const cloudStorage = {
         let supported = true;
         if (globalThis.crypto?.subtle) {
           const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await sourceFile.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('');
-          const check = await fetchWithTimeout(buildUrl(`/api/property-data/import?sha256=${hash}&fileName=${encodeURIComponent(sourceFile.name)}`), { credentials: 'include' });
+          const format = getPropertyImportFormat(data);
+          const params = new URLSearchParams({ sha256: hash, fileName: sourceFile.name });
+          if (format) params.set('format', format);
+          const check = await fetchWithTimeout(buildUrl(`/api/property-data/import?${params}`), { credentials: 'include' });
           supported = check.status !== 404 && check.status !== 405;
           if (supported && !check.ok) return false;
-          if (supported && (await check.json()).unchanged === true) {
-            onProgress?.(100);
-            return true;
+          if (supported) {
+            const result = await check.json();
+            // Older servers may report a hash match without checking the parsed format.
+            if (result.unchanged === true && (!format || result.format === format)) {
+              onProgress?.(100);
+              return true;
+            }
           }
         }
         if (supported) {

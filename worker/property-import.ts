@@ -1,5 +1,6 @@
 import type { Env } from './index';
 import { readLimitedBody, RequestError } from './security';
+import { getPropertyImportFormat } from '../src/utils/property-import-format';
 
 const META_KEY = '__property_import_v1__';
 const MAX_DATA = 1_900_000;
@@ -19,16 +20,17 @@ export async function handlePropertyImport(request: Request, env: Env, userId: s
     if (!/^[a-f0-9]{64}$/.test(hash)) return json({ error: 'invalid_file_hash' }, 400);
     const meta = await env.DB.prepare('SELECT value FROM app_state WHERE key = ?1').bind(META_KEY).first<{ value: string }>();
     const row = await env.DB.prepare('SELECT data_json, source_file_name, backup_key FROM property_data WHERE id = 1').first<{ data_json: string; source_file_name: string; backup_key: string }>();
+    const format = url.searchParams.get('format');
     let unchanged = false;
     if (meta && row) {
-      const saved = JSON.parse(meta.value) as { fileHash: string; dataHash: string; backupKey: string; fileName: string };
+      const saved = JSON.parse(meta.value) as { fileHash: string; dataHash: string; backupKey: string; fileName: string; format?: string };
       unchanged = saved.fileHash === hash && saved.fileName === url.searchParams.get('fileName')
         && saved.fileName === row.source_file_name && saved.backupKey === row.backup_key
-        && saved.dataHash === await textHash(row.data_json);
+        && (!format || saved.format === format) && saved.dataHash === await textHash(row.data_json);
       // Never skip an upload when its original backup is missing.
       if (unchanged) unchanged = Boolean(await env.FILES.get(row.backup_key));
     }
-    return json({ unchanged });
+    return json(unchanged && format ? { unchanged, format } : { unchanged });
   }
   if (request.method !== 'PUT') return json({ error: 'method_not_allowed' }, 405);
   if (!request.headers.get('content-type')?.startsWith('multipart/form-data;')) return json({ error: 'multipart_required' }, 415);
@@ -47,11 +49,13 @@ export async function handlePropertyImport(request: Request, env: Env, userId: s
   if (!/\.xlsx?$/i.test(file.name)) return json({ error: 'invalid_workbook_extension' }, 400);
   const stream = dataPart.type === 'application/gzip' ? dataPart.stream().pipeThrough(new DecompressionStream('gzip')) : dataPart.stream();
   let serialized: string;
+  let format: string | undefined;
   try {
     const expanded = await readLimitedBody(new Request('https://import.invalid', { method: 'PUT', body: stream, duplex: 'half' } as RequestInit), MAX_DATA);
     const data: unknown = JSON.parse(new TextDecoder().decode(expanded));
     if (!data || typeof data !== 'object' || !('sheets' in data)) return json({ error: 'invalid_property_data' }, 400);
     serialized = JSON.stringify(data);
+    format = getPropertyImportFormat(data);
   } catch (error) {
     if (error instanceof RequestError) return json({ error: error.message }, error.status);
     return json({ error: 'invalid_import_data' }, 400);
@@ -68,7 +72,7 @@ export async function handlePropertyImport(request: Request, env: Env, userId: s
         VALUES (1, ?1, ?2, ?3, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET data_json=excluded.data_json, source_file_name=excluded.source_file_name, backup_key=excluded.backup_key, updated_at=CURRENT_TIMESTAMP`).bind(serialized, fileName, backupKey),
       env.DB.prepare(`INSERT INTO app_state (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`).bind(META_KEY, JSON.stringify({ fileHash, fileName, backupKey, dataHash: await textHash(serialized) })),
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`).bind(META_KEY, JSON.stringify({ fileHash, fileName, backupKey, format, dataHash: await textHash(serialized) })),
       env.DB.prepare('INSERT INTO audit_logs (id, actor_user_id, action, target_type, target_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)').bind(crypto.randomUUID(), userId, 'property_data.import', 'property_data', '1'),
     ]);
   } catch (error) {

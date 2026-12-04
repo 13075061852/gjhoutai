@@ -26,6 +26,22 @@ describe('compressed combined uploads', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][1].method).toBeUndefined();
   });
+  it('reuploads a workbook if the hash check does not confirm the new parsed format', async () => {
+    const withColumnOrder = { sheets: { ...data.sheets, columnOrder: { 测试: ['型号'] } } };
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ unchanged: true })).mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await cloudStorage.putPropertyData(withColumnOrder, file())).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][0]).toContain('format=excel-column-order-v1');
+    expect(fetcher.mock.calls[1][1].method).toBe('PUT');
+  });
+  it('still skips a duplicate when the server confirms the parsed format', async () => {
+    const withColumnOrder = { sheets: { ...data.sheets, columnOrder: { 测试: ['型号'] } } };
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ unchanged: true, format: 'excel-column-order-v1' }));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await cloudStorage.putPropertyData(withColumnOrder, file())).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it('never retries a failed combined write through the old two-step API', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ unchanged: false })).mockResolvedValueOnce(Response.json({ error: 'failed' }, { status: 500 }));
     vi.stubGlobal('fetch', fetcher);

@@ -50,6 +50,52 @@ beforeEach(async () => {
 afterEach(async () => { app.aiAnalysis.cleanup(); await flush(); document.body.innerHTML = ''; });
 
 describe('single rewritten AI workspace', () => {
+  it('copies rows as spreadsheet-safe tab-separated text', async () => {
+    app.utils.copyText = vi.fn().mockResolvedValue(true);
+    api.stream.mockImplementationOnce(async (_id, emit) => {
+      emit({ type: 'text', delta: '|名称|值|\n|---|---|\n|A|-2.5|\n|B|=1+2|', seq: 1, at: 1 });
+      emit(done);
+    });
+    await app.aiAnalysis.run('表格');
+    document.querySelector<HTMLButtonElement>('[data-copy-table]')!.click();
+    await flush();
+    expect(app.utils.copyText).toHaveBeenCalledWith("名称\t值\nA\t-2.5\nB\t'=1+2");
+  });
+
+  it('isolates session drafts, searches attachment names and retries missing images', async () => {
+    await app.aiAnalysis.run('第一轮', [{ id: 'a', name: 'FTIR.png', kind: 'image', url: '/missing.png' }]);
+    const image = document.querySelector<HTMLImageElement>('.ai-analysis-message-image img')!;
+    image.dispatchEvent(new Event('error'));
+    const retry = document.querySelector<HTMLButtonElement>('.ai-image-retry')!;
+    expect(retry.hidden).toBe(false);
+    retry.click();
+    expect(retry.hidden).toBe(true);
+    app.aiAnalysis.draftPrompt('待补充');
+    app.aiAnalysis.attach([new File(['a'], '待发.txt')]);
+    element('aiAnalysisNewBtn').click();
+    const input = element('aiAnalysisInput') as HTMLTextAreaElement;
+    expect(input.value).toBe('');
+    expect(element('aiAnalysisAttachments').hidden).toBe(true);
+    const search = element('aiAnalysisHistorySearch') as HTMLInputElement;
+    search.value = 'ftir';
+    search.dispatchEvent(new Event('input'));
+    document.querySelector<HTMLButtonElement>('[data-session]')!.click();
+    expect(input.value).toBe('待补充');
+    expect(element('aiAnalysisAttachments').textContent).toContain('待发.txt');
+  });
+
+  it('locks navigation while uploading and falls back to the local image only in memory', async () => {
+    app.aiAnalysis.attach([new File(['img'], '图.png', { type: 'image/png' })]);
+    const url = document.querySelector<HTMLImageElement>('#aiAnalysisAttachments img')!.src;
+    element('aiAnalysisSendBtn').click();
+    expect((element('aiAnalysisNewBtn') as HTMLButtonElement).disabled).toBe(true);
+    await flush();
+    const image = document.querySelector<HTMLImageElement>('.ai-analysis-message-image img')!;
+    image.dispatchEvent(new Event('error'));
+    expect(image.src).toBe(url);
+    expect(JSON.stringify(localStorage)).not.toContain(url);
+  });
+
   it('切换模型后下一条消息使用选中的模型，纯文本模型保留待发图片', async () => {
     app.aiAnalysis.cleanup();
     api.health.mockResolvedValue({ model: { ready: true, modelId: 'deepseek-flash', options: [

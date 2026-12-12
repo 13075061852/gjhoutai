@@ -99,7 +99,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
 
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const escapeHtml = (value: unknown) => App.utils?.escapeHtml?.(value) ?? String(value ?? '');
-  const markdown = (value: string, galleries: AiSpectrumGallery[] = [], artifacts: AiFile[] = [], hideSpectrumImages = false) => renderAiMarkdown(value, { resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries), managedFileUrls: artifacts.map(file => file.url), hideSpectrumImages });
+  const markdown = (value: string, galleries: AiSpectrumGallery[] = [], artifacts: AiFile[] = [], hideSpectrumImages = false) => renderAiMarkdown(value, { copyTables: true, resolveUrl: aiAnalysis.resolveAssetUrl, managedSpectrumPrefixes: spectrumImagePrefixes(galleries), managedFileUrls: artifacts.map(file => file.url), hideSpectrumImages });
   const uid = () => (typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
   const formatTime = (value: number) => {
@@ -227,6 +227,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       historySearch: el<HTMLInputElement>('aiAnalysisHistorySearch'),
       samples: el('aiAnalysisSamples'),
       thread: el('aiAnalysisThread'),
+      latest: el<HTMLButtonElement>('aiAnalysisLatest'),
       empty: el('aiAnalysisEmpty'),
       form: el('aiAnalysisForm') as HTMLFormElement | null,
       input: el('aiAnalysisInput') as HTMLTextAreaElement | null,
@@ -247,6 +248,11 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   type PendingAttachment = { file: File; preview: string; status?: 'idle' | 'uploading' | 'done' | 'error' };
   let pendingAttachments: PendingAttachment[] = [];
   let uploading = false;
+  const localImages = new Map<string, string>();
+  const drafts = new Map<string, { text: string; files: PendingAttachment[] }>();
+  const releaseFiles = (files: PendingAttachment[]) => files.forEach(({ preview }) => {
+    if (preview) URL.revokeObjectURL(preview);
+  });
   let uploadDoneCount = 0;
   let uploadTotalCount = 0;
   let attachmentError = '';
@@ -257,11 +263,17 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     return `${Math.round(bytes / 104857.6) / 10} MB`;
   };
 
+  const updateLatest = () => {
+    const thread = refs.thread;
+    if (thread && refs.latest) refs.latest.hidden = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  };
+
   const scrollThread = (force = false) => {
     const thread = refs.thread as HTMLElement | null;
     if (!thread || thread.hidden) return;
     const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160;
     if (force || nearBottom) thread.scrollTop = thread.scrollHeight;
+    updateLatest();
   };
 
   const toolQuery = (tool: ToolStep) => {
@@ -394,7 +406,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const url = escapeHtml(aiAnalysis.resolveAssetUrl(attachment.url || ''));
     const name = escapeHtml(attachment.name || '附件');
     if (attachment.kind === 'image' && url) {
-      return `<a class="ai-analysis-message-image" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="打开图片：${name}"><img src="${url}" alt="${name}" loading="lazy" decoding="async"></a>`;
+      return `<a class="ai-analysis-message-image" data-upload-id="${escapeHtml(attachment.id)}" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="打开图片：${name}"><img src="${url}" alt="${name}" loading="lazy" decoding="async"></a><button hidden class="ai-image-retry" type="button" title="${name}"><span>${name}</span>图片加载失败 · 重试</button>`;
     }
     return renderAiFileCard(attachment, aiAnalysis.resolveAssetUrl);
   };
@@ -525,6 +537,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const group = thread.querySelector<HTMLDetailsElement>(`[data-turn="${index}"] .ai-analysis-tools`);
     thread.querySelector(`[data-turn="${index}"] [data-tools-toggle]`)?.setAttribute('aria-expanded', String(Boolean(group?.open)));
     if (following) scrollThread(true);
+    else updateLatest();
   };
 
   const renderSessions = () => {
@@ -534,7 +547,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     const allItems = sessions.filter((session) => session.turns.length).sort((a, b) => b.updatedAt - a.updatedAt);
     const items = query
       ? allItems.filter((session) => session.title.toLowerCase().includes(query)
-        || session.turns.some((turn) => turn.text.toLowerCase().includes(query)))
+        || session.turns.some((turn) => turn.text.toLowerCase().includes(query)
+          || turn.attachments?.some((file) => file.name?.toLowerCase().includes(query))))
       : allItems;
     const statusBanner = `<div class="ai-analysis-session-empty" role="status">${escapeHtml(historyStatus)}</div>`;
     if (!allItems.length) {
@@ -625,8 +639,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     refs.form?.setAttribute('aria-busy', String(busy || uploading));
     if (refs.stopBtn) (refs.stopBtn as HTMLButtonElement).hidden = !running;
     if (refs.attachBtn) (refs.attachBtn as HTMLButtonElement).disabled = busy || uploading;
-    if (refs.newBtn) (refs.newBtn as HTMLButtonElement).disabled = busy;
-    refs.sessions?.querySelectorAll('button').forEach((button: HTMLButtonElement) => { button.disabled = busy; });
+    if (refs.newBtn) (refs.newBtn as HTMLButtonElement).disabled = busy || uploading;
+    refs.sessions?.querySelectorAll('button').forEach((button: HTMLButtonElement) => { button.disabled = busy || uploading; });
     if (refs.shell) refs.shell.classList.toggle('is-busy', busy);
     if (refs.shell) refs.shell.classList.toggle('is-uploading', uploading);
     updateVisionBadge();
@@ -825,6 +839,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     if (session.turns.filter((item) => item.role === 'user').length === 1) session.title = buildSessionTitle(prompt, attachments);
     session.updatedAt = Date.now();
     renderThread();
+    scrollThread(true);
     renderSessions();
     persistSessions();
 
@@ -924,7 +939,9 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
 
   const submit = async () => {
     const input = refs.input as HTMLTextAreaElement | null;
-    if (!input || running || uploading || hasModelImageConflict()) return;
+    const context = bindings;
+    if (historyLoading) await historyReady;
+    if (historyLoading || !input || context !== bindings || running || uploading || hasModelImageConflict()) return;
     const value = input.value.trim();
     if (!value && !pendingAttachments.length) return;
     const files = [...pendingAttachments];
@@ -935,6 +952,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       void runAnalysis(value);
       return;
     }
+    const signal = bindings!.signal;
     uploading = true;
     uploadDoneCount = 0;
     uploadTotalCount = files.length;
@@ -943,13 +961,26 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     renderAttachments();
     setComposerState();
     try {
-      const uploaded = await uploadAttachments(files);
+      const uploaded = await uploadAttachments(files, signal);
+      if (signal.aborted) return;
+      uploaded.forEach(({ id }, index) => {
+        const preview = files[index].preview;
+        if (!preview) return;
+        localImages.set(id, preview);
+        // Bound the lifetime of local fallbacks without persisting private image bytes.
+        if (localImages.size > 12) {
+          const oldest = localImages.keys().next().value!;
+          URL.revokeObjectURL(localImages.get(oldest)!);
+          localImages.delete(oldest);
+        }
+      });
       pendingAttachments = [];
       uploadDoneCount = 0;
       uploadTotalCount = 0;
       renderAttachments();
       void runAnalysis(value, uploaded, modelId);
     } catch (error) {
+      if (signal.aborted) return;
       // Upload failed before a conversation was sent: keep both files and the question.
       // Do not overwrite text the user has typed while the upload was pending.
       pendingAttachments.forEach((item) => { if (item.status === 'uploading') item.status = 'idle'; });
@@ -957,7 +988,9 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       resizeInput();
       setAttachmentError(error instanceof Error ? error.message : '附件上传失败');
     } finally {
+      if (signal.aborted) return;
       uploading = false;
+      renderAttachments();
       uploadDoneCount = 0;
       uploadTotalCount = 0;
       setComposerState();
@@ -965,20 +998,26 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   };
 
   /** 并行上传已选附件并实时反馈进度（任一失败则整体不上发，保留待重试）。 */
-  const uploadAttachments = async (files: PendingAttachment[]): Promise<AiAttachment[]> => {
-    return Promise.all(files.map(async (item) => {
+  const uploadAttachments = async (files: PendingAttachment[], signal: AbortSignal): Promise<AiAttachment[]> => {
+    const results = await Promise.allSettled(files.map(async (item) => {
       try {
-        const result = await aiAnalysis.upload(item.file);
+        const result = await aiAnalysis.upload(item.file, { signal });
+        signal.throwIfAborted();
         item.status = 'done';
         uploadDoneCount += 1;
         renderAttachments();
         return result;
       } catch (error) {
+        if (signal.aborted) throw error;
         item.status = 'error';
         renderAttachments();
         throw error;
       }
     }));
+    return results.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
   };
 
   const setAttachmentError = (message: string) => {
@@ -1012,6 +1051,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   };
 
   const addAttachments = (files: File[]) => {
+    if (uploading) return;
     const room = MAX_ATTACHMENTS - pendingAttachments.length;
     if (room <= 0) {
       setAttachmentError(`一次最多 ${MAX_ATTACHMENTS} 个附件`);
@@ -1045,8 +1085,10 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
   };
 
   const deleteSession = (id: string) => {
-    if (running || id !== deleteCandidateId || !sessions.some((session) => session.id === id)) return;
+    if (running || uploading || id !== deleteCandidateId || !sessions.some((session) => session.id === id)) return;
     const wasActive = activeId === id;
+    releaseFiles(drafts.get(id)?.files || []);
+    drafts.delete(id);
     sessions = sessions.filter((session) => session.id !== id);
     deleteCandidateId = '';
     if (renamingId === id) renamingId = '';
@@ -1055,8 +1097,8 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       ensureSession();
       if (paintTimer) window.clearTimeout(paintTimer);
       paintTimer = 0;
-      if (refs.input) refs.input.value = '';
-      resizeInput();
+      clearAttachments();
+      restoreDraft();
       renderThread();
     }
     persistSessions(id);
@@ -1087,22 +1129,38 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     refs.historyBtn?.setAttribute('aria-expanded', 'false');
   };
 
+  const saveDraft = () => {
+    const text = refs.input?.value || '';
+    if (text || pendingAttachments.length) drafts.set(activeId, { text, files: pendingAttachments });
+  };
+
+  const restoreDraft = () => {
+    const draft = drafts.get(activeId);
+    drafts.delete(activeId);
+    if (refs.input) refs.input.value = draft?.text || '';
+    pendingAttachments = draft?.files || [];
+    attachmentError = '';
+    renderAttachments();
+    resizeInput();
+    setComposerState();
+  };
+
   const startFreshSession = () => {
-    if (running) return;
-    const session = createSession();
+    if (running || uploading || historyLoading) return;
+    if (activeSession()?.turns.length) saveDraft();
+    else clearAttachments();
+    const session = sessions.find(item => !item.turns.length && drafts.has(item.id)) || createSession();
     sessions = sessions.filter((item) => item.turns.length);
     sessions.unshift(session);
     activeId = session.id;
     persistSessions();
     renderSessions();
     renderThread();
-    if (refs.input) refs.input.value = '';
-    resizeInput();
-    setComposerState();
+    restoreDraft();
   };
 
   const retryTurnAt = (assistantIndex: number) => {
-    if (running) return;
+    if (running || uploading) return;
     const session = activeSession();
     if (!session) return;
     let userIndex = -1;
@@ -1128,6 +1186,27 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     bindings = new AbortController();
     const options = { signal: bindings.signal };
     if (refs.thread) {
+      refs.latest?.addEventListener('click', () => scrollThread(true), options);
+      refs.thread.addEventListener('scroll', updateLatest, { ...options, passive: true });
+      if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(updateLatest);
+        observer.observe(refs.thread);
+        options.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+      }
+      refs.thread.addEventListener('error', (event) => {
+        const image = event.target;
+        if (!(image instanceof HTMLImageElement)) return;
+        const link = image.closest<HTMLAnchorElement>('a[data-upload-id]');
+        if (!link) return;
+        const local = localImages.get(link.dataset.uploadId || '');
+        if (local && image.src !== local) {
+          image.src = local;
+          return;
+        }
+        link.hidden = true;
+        const retry = link.nextElementSibling;
+        if (retry instanceof HTMLButtonElement) retry.hidden = false;
+      }, { ...options, capture: true });
       unmountImagePreview = mountAiImagePreview(refs.thread);
       unmountFilePreview = mountAiFilePreview(refs.thread, aiAnalysis.resolveAssetUrl, { onFixError: (prompt) => draftPrompt(prompt) });
       unmountCodePreview = mountAiCodePreview(refs.thread, { onFixError: (prompt) => draftPrompt(prompt) });
@@ -1144,18 +1223,22 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       updateWebSearchToggle();
     }, options);
     refs.historyBtn?.addEventListener('click', () => {
-      if (!running && !historyLoading && cloudHistory) {
+      if (!running && !uploading && !historyLoading && cloudHistory) {
         const context = cloudHistory;
         historyStatus = '正在读取云端历史…';
         historyLoading = true;
         setComposerState();
         void context.refresh().then((items) => {
           if (cloudHistory !== context) return;
-          const draft = activeSession();
+          const emptyDraft = sessions.find(item => !item.turns.length && (item.id === activeId || drafts.has(item.id)));
           sessions = loadSessions(items);
-          if (draft && !draft.turns.length) sessions.unshift(draft);
-          if (!activeSession()) activeId = '';
-          ensureSession();
+          if (emptyDraft && !sessions.some(item => item.id === emptyDraft.id)) sessions.unshift(emptyDraft);
+          if (!activeSession()) {
+            activeId = '';
+            ensureSession();
+            clearAttachments();
+            restoreDraft();
+          }
           historyStatus = '历史对话已保存到云端';
           renderThread();
         }).catch(() => {
@@ -1213,7 +1296,7 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       renderSessions();
     }, options);
     refs.sessions?.addEventListener('click', (event) => {
-      if (running) return;
+      if (running || uploading || historyLoading) return;
       const target = event.target as HTMLElement;
       const rename = target?.closest?.('[data-rename-session]') as HTMLButtonElement | null;
       if (rename) {
@@ -1254,7 +1337,9 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       if (!button || running) return;
       const session = sessions.find((item) => item.id === button.getAttribute('data-session'));
       if (!session) return;
+      saveDraft();
       activeId = session.id;
+      restoreDraft();
       renderSessions();
       renderThread();
       closeHistory();
@@ -1307,6 +1392,14 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
       submit();
     }, options);
     refs.thread?.addEventListener('click', async (event) => {
+      const reload = (event.target as HTMLElement).closest<HTMLButtonElement>('.ai-image-retry');
+      if (reload) {
+        const link = reload.previousElementSibling as HTMLAnchorElement;
+        reload.hidden = true;
+        link.hidden = false;
+        link.querySelector('img')!.src = link.href;
+        return;
+      }
       const followup = (event.target as HTMLElement)?.closest?.('[data-followup]') as HTMLButtonElement | null;
       if (followup) {
         if (running) return;
@@ -1355,20 +1448,26 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
         }
         return;
       }
-      const copy = (event.target as HTMLElement)?.closest?.('[data-copy-code], [data-copy-answer]') as HTMLButtonElement | null;
+      const copy = (event.target as HTMLElement)?.closest?.('[data-copy-code], [data-copy-answer], [data-copy-table]') as HTMLButtonElement | null;
       if (copy) {
         const answer = copy.hasAttribute('data-copy-answer');
-        const code = answer ? activeSession()?.turns[Number(copy.getAttribute('data-copy-answer'))]?.text || '' : copy.closest('.ai-code-block')?.querySelector('pre code')?.textContent || '';
+        const table = copy.hasAttribute('data-copy-table')
+          ? copy.parentElement?.nextElementSibling?.querySelector('table') : null;
+        const code = table ? Array.from(table.rows, row => Array.from(row.cells, cell => {
+          const value = (cell.textContent || '').replace(/[\t\n\r]+/g, ' ').trim();
+          // Keep spreadsheet formulas inert when pasting untrusted model output.
+          return /^[=+@-]/.test(value) && !Number.isFinite(Number(value)) ? "'" + value : value;
+        }).join('\t')).join('\n') : answer ? activeSession()?.turns[Number(copy.getAttribute('data-copy-answer'))]?.text || '' : copy.closest('.ai-code-block')?.querySelector('pre code')?.textContent || '';
         const prev = copyResetState.get(copy) || { html: copy.innerHTML, label: copy.getAttribute('aria-label') || (answer ? '复制回答' : '复制代码'), timer: 0 };
         if (prev.timer) window.clearTimeout(prev.timer);
         try {
           const copied = App.utils?.copyText ? await App.utils.copyText(code) : await navigator.clipboard.writeText(code).then(() => true);
           if (!copied) throw new Error('copy_failed');
           copy.textContent = '已复制';
-          copy.setAttribute('aria-label', answer ? '回答已复制' : '代码已复制');
+          copy.setAttribute('aria-label', table ? '表格已复制' : answer ? '回答已复制' : '代码已复制');
         } catch {
           copy.textContent = '复制失败';
-          copy.setAttribute('aria-label', answer ? '复制失败，请手动选择回答' : '复制失败，请手动选择代码');
+          copy.setAttribute('aria-label', table ? '复制失败，请手动选择表格' : answer ? '复制失败，请手动选择回答' : '复制失败，请手动选择代码');
         }
         prev.timer = window.setTimeout(() => {
           if (!copy.isConnected) return;
@@ -1466,6 +1565,12 @@ import { isSpectrumMetadataTask, parseSpectrumGallery, selectSpectrumGalleries, 
     historyLoading = false;
     historyQuery = '';
     renamingId = '';
+    uploading = false;
+    localImages.forEach((url) => URL.revokeObjectURL(url));
+    localImages.clear();
+    drafts.forEach(({ files }) => releaseFiles(files));
+    drafts.clear();
+    if (refs.input) refs.input.value = '';
     clearAttachments();
     running = null;
     bindings?.abort();

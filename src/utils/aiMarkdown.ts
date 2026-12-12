@@ -3,6 +3,7 @@ import { isAiFileHref, renderAiFileCard } from './aiFiles';
 import { isPreviewableCode } from './aiCodePreview';
 
 export type AiMarkdownOptions = {
+  copyTables?: boolean;
   /** 把平台相对地址（/gjhoutai/api/...）解析成当前环境可访问的地址。 */
   resolveUrl?: (url: string) => string;
   /** Canonical server-selected gallery owns these platform image slots. */
@@ -39,7 +40,9 @@ md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   token.attrJoin('class', 'ai-file-link');
   return `${renderer.renderToken(tokens, index, options)}<i class="ti ti-paperclip ai-file-icon" aria-hidden="true"></i>`;
 };
-md.renderer.rules.table_open = () => '<div class="markdown-table-wrap" role="region" aria-label="数据表格" tabindex="0"><table>';
+md.renderer.rules.table_open = (_tokens, _index, _options, env: AiMarkdownOptions) =>
+  (env?.copyTables ? '<div class="ai-table-actions"><button type="button" data-copy-table aria-label="复制表格" title="复制后可直接粘贴到 Excel">复制表格</button></div>' : '')
+  + '<div class="markdown-table-wrap" role="region" aria-label="数据表格" tabindex="0"><table>';
 md.renderer.rules.table_close = () => '</table></div>';
 md.renderer.rules.th_open = (tokens, index, options, _env, renderer) => {
   tokens[index].attrSet('scope', 'col');

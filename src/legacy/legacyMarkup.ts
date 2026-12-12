@@ -25,6 +25,7 @@ const AI_ANALYSIS_MARKUP = `<section class="dashboard ai-analysis-page page-sect
                   <h1>AI 分析</h1>
                 </div>
                 <div class="ai-analysis-toolbar-actions">
+                  <button id="aiAnalysisLatest" type="button" class="ai-analysis-latest" aria-controls="aiAnalysisThread" hidden>↓ 回到最新</button>
                   <button class="ai-analysis-action" id="aiAnalysisHistoryBtn" type="button" aria-label="查看历史分析" aria-haspopup="dialog" aria-controls="aiAnalysisHistory" aria-expanded="false">
                     <i class="ti ti-history" aria-hidden="true"></i><span>历史</span>
                   </button>
@@ -79,7 +80,7 @@ const AI_ANALYSIS_MARKUP = `<section class="dashboard ai-analysis-page page-sect
                 <header class="ai-analysis-history-head"><h2 id="aiAnalysisHistoryTitle">历史分析</h2><button class="ai-analysis-action" id="aiAnalysisHistoryClose" type="button" aria-label="关闭历史分析"><i class="ti ti-x" aria-hidden="true"></i></button></header>
                 <div class="ai-analysis-history-search">
                   <i class="ti ti-search" aria-hidden="true"></i>
-                  <input type="search" id="aiAnalysisHistorySearch" placeholder="搜索历史标题或对话内容…" aria-label="搜索历史分析" />
+                  <input type="search" id="aiAnalysisHistorySearch" placeholder="搜索标题、对话或附件名…" aria-label="搜索历史分析" />
                 </div>
                 <div class="ai-analysis-sessions" id="aiAnalysisSessions" aria-label="历史分析会话"></div>
               </dialog>

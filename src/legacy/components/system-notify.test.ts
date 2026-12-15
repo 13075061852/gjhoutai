@@ -4,7 +4,7 @@ import { ensureLegacyApp, ensurePublicApp } from '../core/app-context';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
-it('silences all notification tones on both app APIs without timers or DOM', async () => {
+it('keeps both app APIs silent outside a workspace without timers or floating toasts', async () => {
   vi.resetModules();
   await import('./system-notify');
   const timer = vi.spyOn(window, 'setTimeout');
@@ -18,6 +18,25 @@ it('silences all notification tones on both app APIs without timers or DOM', asy
   expect(() => app.notify.close('test')).not.toThrow();
   expect(timer).not.toHaveBeenCalled();
   expect(document.querySelector('.system-notify-stack, .system-notify-item')).toBeNull();
+});
+
+it('surfaces one dismissible inline error without interpreting user text as HTML', async () => {
+  document.body.innerHTML = '<div class="shell"><main class="main"><div class="content"></div></main></div>';
+  vi.resetModules();
+  await import('./system-notify');
+  const api = ensureLegacyApp().notify;
+  api.warn('检查文件');
+  api.error('<b>导入失败</b>');
+  expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('<b>导入失败</b>');
+  expect(document.querySelector('b')).toBeNull();
+  document.querySelector<HTMLButtonElement>('[aria-label="关闭提示"]')!.click();
+  expect(document.querySelector('.workspace-feedback')).toBeNull();
+  document.body.insertAdjacentHTML('beforeend', '<div class="dialog-overlay"><div class="analysis-range-card"></div></div>');
+  api.warn('请先填写型号');
+  expect(document.querySelector('.analysis-range-card [role="alert"]')?.textContent).toBe('请先填写型号');
+  api.success('已保存');
+  expect(document.querySelector('.workspace-feedback')).toBeNull();
 });
 
 it('cleans up existing toasts on initialization without removing confirmation dialogs', async () => {

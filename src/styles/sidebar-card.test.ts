@@ -3,18 +3,18 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(new URL('./layout/workspace.css', import.meta.url), 'utf8');
-describe('floating sidebar card', () => {
+describe('workspace navigation rail', () => {
   it('uses a compact expanded width without widening the collapsed rail', () => {
     const base = readFileSync(new URL('./foundation/base.css', import.meta.url), 'utf8');
-    expect(base).toContain('--sidebar:200px;');
+    expect(base).toContain('--sidebar:216px;');
     expect(base).toContain('.shell.sidebar-collapsed{--sidebar:72px}');
   });
-  it('uses the page gutter, full border and matching panel radius without clipping the footer', () => {
+  it('anchors the rail against the viewport edge with a single divider', () => {
     const sidebar = css.match(/\.app \.shell \.sidebar\s*\{([^}]+)\}/)?.[1] || '';
-    expect(sidebar).toContain('margin: var(--workspace-page-pad) 0 var(--workspace-page-pad) var(--workspace-page-pad)');
-    expect(sidebar).toContain('height: calc(100% - 2 * var(--workspace-page-pad))');
-    expect(sidebar).toContain('border: 1px solid var(--sidebar-border)');
-    expect(sidebar).toContain('border-radius: 10px');
+    expect(sidebar).not.toContain('margin:');
+    expect(sidebar).toContain('height: 100%');
+    expect(sidebar).toContain('border-right: 1px solid var(--sidebar-border)');
+    expect(sidebar).toContain('background: var(--sidebar-bg)');
     expect(sidebar).toContain('overflow: hidden');
   });
   it('animates just the desktop width and keeps text mounted for the fade', () => {

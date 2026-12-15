@@ -17,19 +17,23 @@ import '../../styles/pages/theme-settings.css';
     { id: 'microsoft-yahei', name: '微软雅黑', tone: '稳重办公', sample: '图谱分析 · 批量标签', family: '"Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif' },
     { id: 'kaiti', name: '楷体', tone: '雅致文档', sample: '物性数据列表 361 条', family: '"KaiTi", "STKaiti", "Kaiti SC", "楷体", serif' },
     { id: 'source-han', name: '思源黑体', tone: '专业阅读', sample: '拉伸强度 冲击强度', family: '"Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif' },
-    { id: 'serif', name: '宋体正文', tone: '传统文档', sample: '订单管理与客户档案', family: '"SimSun", "Songti SC", "Noto Serif CJK SC", serif' },
+    { id: 'serif', name: '宋体正文', tone: '传统文档', sample: '检测报告与材料归档', family: '"SimSun", "Songti SC", "Noto Serif CJK SC", serif' },
     { id: 'mono', name: '等宽数据', tone: '数字对齐', sample: 'A506202 25.57 MPa', family: '"Cascadia Mono", "Consolas", "SFMono-Regular", "Microsoft YaHei", monospace' },
   ];
   const refs = {
     grid: document.getElementById('themePresetGrid'),
     fontGrid: document.getElementById('fontPresetGrid'),
     resetBtn: document.getElementById('themeResetBtn'),
+    filters: document.getElementById('appearanceFilters'),
+    current: document.getElementById('appearanceCurrent'),
   };
   let events: AbortController | null = null;
   const refreshRefs = () => {
     refs.grid = document.getElementById('themePresetGrid');
     refs.fontGrid = document.getElementById('fontPresetGrid');
     refs.resetBtn = document.getElementById('themeResetBtn');
+    refs.filters = document.getElementById('appearanceFilters');
+    refs.current = document.getElementById('appearanceCurrent');
   };
   const getFontPreset = (id) => fontPresets.find((font) => font.id === id) || fontPresets[0];
   const readSavedFont = () => {
@@ -51,47 +55,83 @@ import '../../styles/pages/theme-settings.css';
     try { localStorage.setItem(FONT_VARS_KEY, JSON.stringify({ id: font.id, family: font.family })); }
     catch (error) { console.warn('[theme-settings] Failed to save font:', error); }
   };
+  const filterCards = (mode: string) => {
+    const themePanel = refs.grid?.closest<HTMLElement>('.theme-settings-panel');
+    const fontPanel = refs.fontGrid?.closest<HTMLElement>('.font-settings-panel');
+    if (themePanel) themePanel.hidden = mode === 'font';
+    if (fontPanel) fontPanel.hidden = mode === 'light' || mode === 'dark';
+    refs.grid?.querySelectorAll<HTMLElement>('[data-mode]').forEach(card => {
+      card.hidden = mode !== 'all' && mode !== card.dataset.mode;
+    });
+    refs.filters?.querySelectorAll<HTMLElement>('[data-appearance]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.appearance === mode));
+    });
+    const shell = refs.grid?.closest<HTMLElement>('.theme-settings-shell');
+    if (shell) shell.scrollTop = 0;
+  };
+  // Keep the buttons mounted across changes so focus and scroll position remain stable.
+  const syncSelection = () => {
+    const theme = getThemePreset(document.documentElement.dataset.colorTheme);
+    const font = getFontPreset(document.documentElement.dataset.fontPreset);
+    if (refs.current) refs.current.textContent = `当前使用 ${theme.name} · ${font.name}`;
+    for (const grid of [refs.grid, refs.fontGrid]) {
+      grid?.querySelectorAll<HTMLElement>('button').forEach(card => {
+        const selected = card.dataset.themePreset === theme.id || card.dataset.fontPreset === font.id;
+        card.classList.toggle('is-active', selected);
+        card.setAttribute('aria-pressed', String(selected));
+      });
+    }
+  };
   const render = () => {
-    const focused = document.activeElement as HTMLElement | null;
-    const focusedTheme = focused?.dataset.themePreset;
-    const focusedFont = focused?.dataset.fontPreset;
     if (refs.grid) {
       const activeId = document.documentElement.dataset.colorTheme || DEFAULT_THEME_ID;
       refs.grid.innerHTML = themes.map((theme) => {
         const isActive = theme.id === activeId;
         const v = theme.vars;
         const preview = `--preview-nav:${v['--sidebar-bg']};--preview-active:${v['--sidebar-active']};--preview-muted:${v['--sidebar-muted']};--preview-bg:${v['--bg']};--preview-surface:${v['--surface']};--preview-accent:${v['--accent']};--preview-border:${v['--border']}`;
-        return `<button class="theme-card${isActive ? ' is-active' : ''}" type="button" data-theme-preset="${theme.id}" aria-pressed="${isActive}">
-          <span class="theme-card-check"><i class="ti ti-check" aria-hidden="true"></i></span>
-          <span class="theme-card-head"><span><strong>${theme.name}</strong><em>${theme.tone}</em></span></span>
-          <span class="theme-card-swatches theme-preview" style="${preview}" aria-hidden="true">
-            <span class="theme-preview-nav"><span class="theme-preview-brand"></span><span class="theme-preview-selected"></span><span class="theme-preview-line"></span><span class="theme-preview-line"></span></span>
-            <span class="theme-preview-main"><span class="theme-preview-top"></span><span class="theme-preview-panel"><span></span><span></span><span></span></span><span class="theme-preview-action"></span></span>
+        return `<button class="theme-card${isActive ? ' is-active' : ''}" type="button" data-theme-preset="${theme.id}" aria-pressed="${isActive}" data-mode="${theme.mode}" style="${preview}" title="${theme.desc}">
+          <span class="theme-card-swatches theme-preview" aria-hidden="true">
+            <span class="theme-preview-nav"><span class="theme-preview-brand"></span><span class="theme-preview-selected"></span><span class="theme-preview-line"></span><span class="theme-preview-line"></span><span class="theme-preview-line"></span></span>
+            <span class="theme-preview-main">
+              <span class="theme-preview-top"><span class="theme-preview-action"></span></span>
+              <span class="theme-preview-panel">
+                <svg viewBox="0 0 140 32" fill="none" preserveAspectRatio="none" stroke="var(--preview-accent)" stroke-width="2" stroke-linejoin="round">
+                  <path d="M1 26L20 21 37 24 56 10 73 16 96 6 112 11 139 2 V32 H1Z" fill="var(--preview-accent)" stroke="none" opacity=".1"/>
+                  <path d="M1 26L20 21 37 24 56 10 73 16 96 6 112 11 139 2"/>
+                </svg>
+                <span></span><span></span>
+              </span>
+            </span>
           </span>
-          <span class="theme-card-desc">${theme.desc}</span></button>`;
+          <span class="theme-card-head">
+            <span class="theme-card-chip" aria-hidden="true"></span>
+            <span><strong>${theme.name}</strong><em>${theme.tone}</em></span>
+            <span class="theme-card-check"><i class="ti ti-check" aria-hidden="true"></i></span>
+          </span></button>`;
       }).join('');
     }
     if (refs.fontGrid) {
-      const activeFontId = getFontPreset(readSavedFont()?.id).id;
+      const activeFontId = getFontPreset(document.documentElement.dataset.fontPreset).id;
       refs.fontGrid.innerHTML = fontPresets.map((font) => {
         const isActive = font.id === activeFontId;
         return `<button class="font-card${isActive ? ' is-active' : ''}" type="button" data-font-preset="${font.id}" aria-pressed="${isActive}" style='--font-preview:${font.family}'>
-          <span class="font-card-check"><i class="ti ti-check" aria-hidden="true"></i></span>
-          <span class="font-card-head"><strong>${font.name}</strong><em>${font.tone}</em></span>
-          <span class="font-card-sample">${font.sample}</span></button>`;
+          <span class="font-card-sample"><span aria-hidden="true">Aa 字 123</span>${font.sample}</span>
+          <span class="font-card-head">
+            <span><strong>${font.name}</strong><em>${font.tone}</em></span>
+            <span class="font-card-check"><i class="ti ti-check" aria-hidden="true"></i></span>
+          </span></button>`;
       }).join('');
     }
-    if (focusedTheme) refs.grid?.querySelector<HTMLElement>(`[data-theme-preset="${focusedTheme}"]`)?.focus({ preventScroll: true });
-    if (focusedFont) refs.fontGrid?.querySelector<HTMLElement>(`[data-font-preset="${focusedFont}"]`)?.focus({ preventScroll: true });
+    syncSelection();
   };
   const setTheme = (id) => {
     const theme = getThemePreset(id);
     applyThemePreset(theme);
     saveTheme(theme);
-    render();
+    syncSelection();
     window.dispatchEvent(new CustomEvent('gjh:theme-change', { detail: { id: theme.id, mode: theme.mode } }));
   };
-  const setFont = (id) => { const font = getFontPreset(id); applyFont(font); saveFont(font); render(); };
+  const setFont = (id) => { const font = getFontPreset(id); applyFont(font); saveFont(font); syncSelection(); };
   const bind = () => {
     events?.abort(); events = new AbortController();
     const options = { signal: events.signal };
@@ -103,13 +143,19 @@ import '../../styles/pages/theme-settings.css';
       const button = (event.target as Element).closest<HTMLElement>('[data-font-preset]');
       if (button) setFont(button.dataset.fontPreset);
     }, options);
-    refs.resetBtn?.addEventListener('click', () => { setTheme(DEFAULT_THEME_ID); setFont(DEFAULT_FONT_ID); }, options);
+    refs.filters?.addEventListener('click', (event) => {
+      const mode = (event.target as Element).closest<HTMLElement>('[data-appearance]')?.dataset.appearance;
+      if (mode) filterCards(mode);
+    }, options);
+    refs.resetBtn?.addEventListener('click', () => { setTheme(DEFAULT_THEME_ID); setFont(DEFAULT_FONT_ID); filterCards('all'); }, options);
   };
   const init = () => {
     refreshRefs();
-    const theme = getThemePreset(localStorage.getItem(THEME_ID_KEY));
+    let savedId: string | null = null;
+    try { savedId = localStorage.getItem(THEME_ID_KEY); } catch { savedId = document.documentElement.dataset.colorTheme || null; }
+    const theme = getThemePreset(savedId);
     const font = getFontPreset(readSavedFont()?.id);
-    applyThemePreset(theme); applyFont(font); saveTheme(theme); saveFont(font); render(); bind();
+    applyThemePreset(theme); applyFont(font); render(); filterCards('all'); bind();
   };
   App.themeSettings = { init, setTheme, setFont, themes, fontPresets, cleanup: () => { events?.abort(); events = null; } };
 })();

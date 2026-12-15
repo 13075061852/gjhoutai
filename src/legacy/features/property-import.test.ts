@@ -23,9 +23,9 @@ async function setup() {
   document.body.innerHTML = `
     <button id="analysisImportExcelBtn"></button><input id="analysisExcelInput" type="file"><span id="analysisImportStatus"></span>
     <input id="analysisSearchInput"><button id="analysisSelectAllBtn"><span></span></button><span id="analysisSelectionMeta"></span>
-    <div id="analysisSheetTabs"></div><button id="analysisSortToggle"></button><div id="analysisTableWrap"></div>
+    <div id="analysisSheetTabs"></div><div id="analysisPanelCount"></div><button id="analysisSortToggle"></button><div id="analysisTableWrap"></div>
   `;
-  window.GJHApp = { constants: {}, utils: { escapeHtml: (v: unknown) => String(v ?? '') } } as any;
+  window.GJHApp = { constants: {}, utils: { escapeHtml: (v: unknown) => String(v ?? '') }, permissions: { canCurrentUserEditPage: () => true } } as any;
   window.XLSX = XLSX;
   vi.mocked(cloudStorage.getPropertyData).mockResolvedValue({ data: workbook, sourceFileName: 'old.xlsx' });
   await import('./property-analysis');
@@ -46,9 +46,54 @@ function selectFile() {
 }
 
 beforeEach(() => { vi.clearAllMocks(); });
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); document.body.innerHTML = ''; });
+afterEach(() => {
+  window.GJHApp?.propertyAnalysis?.cleanup?.();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  document.body.innerHTML = '';
+});
 
 describe('fast property import', () => {
+  it('updates the count, checkbox and cross-sheet selection summary without modifying source rows', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    await app.init();
+    const count = document.getElementById('analysisPanelCount');
+    const selected = document.getElementById('analysisSelectionMeta');
+    const checkbox = document.querySelector<HTMLInputElement>('.analysis-row-check');
+    expect(count?.textContent).toBe('共 1 条 / 1 种型号');
+    expect(selected?.hidden).toBe(true);
+    checkbox.click();
+    expect(selected?.hidden).toBe(false);
+    expect(checkbox.closest('tr')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('.analysis-sheet-tab[aria-pressed=true] .analysis-sheet-tab-count')?.textContent).toBe('1');
+    selected.click();
+    expect(document.querySelector<HTMLInputElement>('.analysis-row-check')?.checked).toBe(false);
+    expect(workbook.sheets.raw.测试[0]).toEqual({ 型号: 'A', 批次: 'B' });
+  });
+
+  it('shows an empty library only for a successful empty read and hides import for readers', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    window.GJHApp.permissions.canCurrentUserEditPage = () => false;
+    vi.mocked(cloudStorage.getPropertyData).mockResolvedValue(null);
+    await app.init();
+    app.ensureLoaded();
+    expect(cloudStorage.getPropertyData).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('analysisTableWrap')?.textContent).toContain('暂无物性数据');
+    expect(document.querySelector('[data-analysis-empty-action="import"]')).toBeNull();
+    expect(document.getElementById('analysisImportExcelBtn')?.hidden).toBe(true);
+    selectFile();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cloudStorage.putPropertyData).not.toHaveBeenCalled();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(cloudStorage.getPropertyData).mockRejectedValueOnce(new Error('unavailable'));
+    await app.loadData();
+    app.render();
+    expect(document.querySelector('[data-analysis-empty-action="retry"]')).toBeTruthy();
+    log.mockRestore();
+  });
+
   it('parses the real vendor workbook format without duplicating all sheets', async () => {
     const app = await setup();
     const w = XLSX.utils.book_new();
@@ -178,6 +223,29 @@ describe('fast property import', () => {
     expect(cloudStorage.getPropertyData).toHaveBeenCalledTimes(1);
     expect(document.getElementById('analysisImportStatus')?.textContent).toContain('已同步成功');
     expect((document.getElementById('analysisImportExcelBtn') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not let a previous workspace import replace the newly loaded table or status', async () => {
+    vi.useFakeTimers();
+    const app = await setup();
+    await app.init();
+    let finish!: (value: boolean) => void;
+    let progress!: (percent: number) => void;
+    vi.mocked(cloudStorage.putPropertyData).mockImplementationOnce((_data, _file, onProgress) => {
+      progress = onProgress!;
+      return new Promise<boolean>(resolve => { finish = resolve; });
+    });
+    selectFile();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.getElementById('analysisImportStatus')?.textContent).toBe('保存数据中');
+    app.cleanup();
+    await app.init();
+    progress(50);
+    expect(document.getElementById('analysisImportStatus')?.textContent).toContain('读取成功');
+    finish(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.getElementById('analysisTableWrap')?.textContent).not.toContain('NEW');
+    expect(document.getElementById('analysisImportStatus')?.textContent).toContain('读取成功');
   });
 
   it('reports backup/save failures and re-enables the import button', async () => {

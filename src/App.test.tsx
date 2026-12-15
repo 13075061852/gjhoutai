@@ -24,6 +24,19 @@ afterEach(async () => {
 });
 
 describe('authentication recovery', () => {
+  it('keeps password help and visibility changes independent of submitting credentials', async () => {
+    await act(async () => root.render(<App />));
+    const help = container.querySelector<HTMLButtonElement>('[aria-controls="password-help"]')!;
+    const password = container.querySelector<HTMLInputElement>('#auth-password')!;
+    expect(container.querySelector<HTMLElement>('#password-help')!.hidden).toBe(true);
+    await act(async () => { help.click(); });
+    expect(help.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('#password-help')?.textContent).toContain('联系系统管理员');
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="显示密码"]')!.click(); });
+    expect(password.type).toBe('text');
+    expect(authClient.login).not.toHaveBeenCalled();
+  });
+
   it('re-enables login after a network failure and announces the error', async () => {
     vi.mocked(authClient.login).mockRejectedValue(new Error('offline'));
     await act(async () => root.render(<App />));

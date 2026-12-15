@@ -8,7 +8,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 
   render() {
     if (!this.state.failed) return this.props.children;
-    return <main className="auth-shell">
+    return <main className="auth-shell auth-shell--error">
       <section className="auth-card app-error-card" role="alert">
         <h2>页面暂时无法显示</h2>
         <p>请重新加载后重试。若问题持续出现，请联系管理员。</p>

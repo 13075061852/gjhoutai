@@ -133,8 +133,8 @@
   .app .shell .spectrum-page.spectrum-mobile-layout { height: 100%; min-height: 0; gap: 10px; }
   .app .shell .spectrum-mobile-layout .spectrum-toolbar { padding: 12px; gap: 10px; flex: 0 0 auto; }
   .app .shell .spectrum-mobile-layout .spectrum-toolbar-row {
-    display: flex; flex: 0 0 auto; flex-direction: column; align-items: stretch;
-    justify-content: flex-start; flex-wrap: nowrap; height: auto; min-height: 0; gap: 8px;
+    display: grid; flex: 0 0 auto; grid-template-columns: minmax(0, 1fr) 48px;
+    align-items: center; height: auto; min-height: 0; gap: 8px;
   }
   .app .shell .spectrum-mobile-layout .spectrum-toolbar-main {
     display: flex; flex: 0 0 auto; width: 100%; height: auto; min-height: 0;
@@ -144,13 +144,37 @@
   .app .shell .spectrum-mobile-layout .spectrum-search input { min-width: 32px; font-size: 12px; padding: 0; }
   .app .shell .spectrum-mobile-layout .spectrum-mode-switch { flex: none; --spectrum-mode-item: 34px; }
   .app .shell .spectrum-mobile-layout .spectrum-mode-btn { width: 34px; padding: 0; font-size: 10px; }
-  .app .shell .spectrum-mobile-layout .spectrum-toolbar-menu-toggle,
+  .app .shell .spectrum-mobile-layout .spectrum-toolbar-menu-toggle {
+    display: block; height: 40px; border-radius: 8px; background: var(--surface); color: var(--text-2);
+    cursor: pointer; border: 1px solid var(--border); font: inherit; font-size: 13px;
+  }
+  .app .shell .spectrum-mobile-layout .spectrum-toolbar-menu-toggle[aria-expanded="true"] {
+    background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+  }
+  .app .shell .spectrum-mobile-layout .spectrum-toolbar-menu-toggle span,
   .app .shell .spectrum-mobile-layout .spectrum-toolbar-actions { display: none; }
-  .app .shell .spectrum-mobile-layout .spectrum-export-menu { right: 0; left: auto; width: min(300px, calc(100vw - 48px)); }
+  .app .shell .spectrum-mobile-layout .is-actions-expanded > .spectrum-toolbar-actions {
+    display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; padding: 0; overflow: visible; position: relative;
+  }
+  .app .shell .spectrum-mobile-layout .spectrum-toolbar-actions .analysis-toolbar-btn {
+    width: 100%; min-height: 38px; padding-inline: 6px; font-size: 13px;
+  }
+  .app .shell .spectrum-mobile-layout .spectrum-export-picker { position: static; }
+  .app .shell .spectrum-page.spectrum-mobile-layout .spectrum-export-menu {
+    right: 0; left: auto; width: min(300px, calc(100vw - 48px)); box-shadow: var(--popover-shadow);
+  }
+  .app .shell .spectrum-mobile-layout .spectrum-export-category-list { max-height: clamp(96px, calc(100dvh - 370px), 236px); }
+  @media (max-height: 490px) {
+    .app .shell .spectrum-page.spectrum-mobile-layout .spectrum-export-menu {
+      position: fixed; inset: auto 16px 14px auto; max-height: calc(100dvh - 28px); overflow: auto;
+    }
+  }
   .app .shell .spectrum-mobile-layout .spectrum-gallery-head {
     min-height: 44px; padding: 8px 12px; gap: 6px 8px;
   }
   .app .shell .spectrum-mobile-layout .spectrum-gallery-title-row { flex: 1 1 auto; min-width: 0; gap: 4px; flex-wrap: nowrap; }
+  .app .shell .spectrum-mobile-layout:not(.is-empty-library) .spectrum-gallery-name { display: none; }
   .app .shell .spectrum-mobile-layout .spectrum-muted { font-size: 11px; }
   .app .shell .spectrum-mobile-layout .spectrum-gallery-controls { gap: 6px; }
   .app .shell .spectrum-mobile-layout .spectrum-gallery-controls .spectrum-selected-actions { gap: 6px; }
@@ -172,8 +196,9 @@
   .app .shell .spectrum-mobile-layout .spectrum-gallery.is-grid .spectrum-card-body { flex: 1 1 0; min-height: 0; }
   .app .shell .spectrum-mobile-layout .spectrum-gallery.is-grid .spectrum-card-title {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-    white-space: normal; overflow-wrap: anywhere; overflow: hidden; font-size: 11px; line-height: 1.35;
+    white-space: normal; overflow-wrap: anywhere; overflow: hidden; font-size: 12px; line-height: 1.35;
   }
+  .app .shell .spectrum-page.spectrum-mobile-layout .spectrum-gallery.is-grid .spectrum-card-title { font-size: 12px; }
   .app .shell .spectrum-mobile-layout .spectrum-gallery.is-grid .spectrum-card-meta { gap: 4px; font-size: 9px; flex-wrap: wrap; }
   .app .shell .spectrum-mobile-layout .spectrum-card-tags { gap: 4px; }
   .app .shell .spectrum-mobile-layout .spectrum-detail-panel { grid-column: auto; grid-row: auto; }
@@ -192,6 +217,11 @@
   }
 }
 
+@media (max-width: 380px) {
+  .app .shell .spectrum-mobile-layout .spectrum-search > :is(.ti, .spectrum-search-divider) { display: none; }
+  .app .shell .spectrum-mobile-layout .spectrum-search { gap: 2px; padding-inline: 6px 3px; }
+  .app .shell .spectrum-mobile-layout .spectrum-mode-btn { width: 31px; }
+}
 @media (max-width: 340px) {
   .app .shell .spectrum-mobile-layout .spectrum-toolbar-main { flex-wrap: wrap; }
   .app .shell .spectrum-mobile-layout .spectrum-search { flex-basis: 100%; }

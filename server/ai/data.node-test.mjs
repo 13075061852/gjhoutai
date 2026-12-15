@@ -82,6 +82,8 @@ test('registers the spectrum tool so the kernel can expose it to the model', () 
 test('exposes only real page data tools, controlled actions and file generation', () => {
   const names = businessTools.map((tool) => tool.name);
   assert.deepEqual([...names].sort(), [
+    'analyze_material_properties',
+    'calculate_polymer_metrics',
     'create_output_file',
     'data_overview',
     'list_ash_records',
@@ -94,6 +96,7 @@ test('exposes only real page data tools, controlled actions and file generation'
     'query_property_rows',
     'query_report_ranges',
     'query_sheet_rows',
+    'read_inspection_report',
     'read_server_project',
     'read_spectrum_image',
   ]);

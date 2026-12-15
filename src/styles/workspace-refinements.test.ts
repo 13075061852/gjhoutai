@@ -6,9 +6,12 @@ const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../legacy/features/theme-settings.ts', import.meta.url), 'utf8');
 
 describe('cross-page workspace refinements', () => {
-  it('removes the desktop/tablet top row without changing the phone navigation header', () => {
+  it('keeps page navigation and account access in the header at every width', () => {
     const workspace = readFileSync(new URL('./layout/workspace.css', import.meta.url), 'utf8');
-    expect(workspace).toMatch(/@media \(min-width: 721px\) \{\s*\.app \.shell \{ --topbar: 0px; \}\s*\.app \.shell \.topbar \{ display: none; \}/);
+    expect(workspace).toContain('.app .shell .topbar { display: flex;');
+    expect(workspace).toContain('--topbar: 64px;');
+    expect(workspace).toContain('--topbar: 54px;');
+    expect(workspace).not.toContain('--topbar: 0px');
   });
   it('loads after existing feature workspaces and explicitly scopes every page', () => {
     expect(styles.indexOf('./pages/workspace-refinements.css')).toBeGreaterThan(styles.indexOf('./pages/config-workspace.css'));
@@ -43,10 +46,11 @@ describe('cross-page workspace refinements', () => {
     expect(css).not.toContain('.theme-settings-shell { gap: 12px; }');
   });
   it('keeps theme selection accessible and adaptive with unclipped palette previews', () => {
-    expect(css).toContain('minmax(min(220px, 100%), 1fr)');
-    expect(css).toContain('.theme-card-swatches { height: 110px; flex: 0 0 110px;');
-    expect(css).toContain('var(--preview-border, var(--border))');
-    expect(css).toContain('.font-card-sample { min-width: 0;');
+    const appearance = readFileSync(new URL('./pages/theme-settings.css', import.meta.url), 'utf8');
+    expect(appearance).toContain('minmax(min(220px, 100%), 1fr)');
+    expect(appearance).toContain('.theme-card-swatches { height: 110px; flex: 0 0 110px;');
+    expect(appearance).toContain('var(--preview-border, var(--border))');
+    expect(appearance).toContain('.font-card-sample { min-width: 0;');
     expect(theme).toContain('data-theme-preset="${theme.id}" aria-pressed="${isActive}"');
     expect(theme).toContain('data-font-preset="${font.id}" aria-pressed="${isActive}"');
   });

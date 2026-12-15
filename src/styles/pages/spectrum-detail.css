@@ -23,7 +23,7 @@ body .spectrum-compact-detail-dialog .spectrum-compact-detail-card { padding: 0;
   gap: 8px;
   padding: 10px var(--spectrum-editor-pad);
   border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text);
 }
 .spectrum-editor-heading { min-width: 0; }
@@ -50,8 +50,8 @@ body .spectrum-compact-detail-dialog .spectrum-compact-detail-card { padding: 0;
   min-width: 0;
   gap: 6px;
   color: var(--text-2);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 500;
 }
 .spectrum-editor-full { grid-column: 1 / -1; }
 .spectrum-editor-field :is(input:not(:where([type="hidden"])), textarea) {
@@ -61,7 +61,7 @@ body .spectrum-compact-detail-dialog .spectrum-compact-detail-card { padding: 0;
   height: 36px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-sm);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -127,9 +127,13 @@ body .spectrum-compact-detail-dialog .spectrum-compact-detail-card { padding: 0;
   --spectrum-action-text: var(--on-accent, #fff);
 }
 .spectrum-editor-delete {
-  --spectrum-action-fill: color-mix(in srgb, var(--danger) 80%, #000);
-  --spectrum-action-hover: color-mix(in srgb, var(--danger) 68%, #000);
+  --spectrum-action-fill: var(--surface);
+  --spectrum-action-hover: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --spectrum-action-text: var(--danger);
 }
+.spectrum-editor-actions .spectrum-editor-delete { border-color: color-mix(in srgb, var(--danger) 24%, var(--border)); }
+.spectrum-editor-fields .spectrum-editor-field :is(input, textarea):read-only { background: var(--surface-2); }
+.spectrum-editor-tags .spectrum-detail-tag-chip:disabled { opacity: 1; cursor: default; }
 .spectrum-detail-editor :is(input, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .spectrum-detail-editor .spectrum-empty-state { min-height: 0; margin: 14px; }
 

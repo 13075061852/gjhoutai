@@ -5,10 +5,11 @@ const css = readFileSync(new URL('./pages/spectrum-mobile.css', import.meta.url)
 const responsiveCss = readFileSync(new URL('./layout/responsive.css', import.meta.url), 'utf8');
 
 describe('spectrum responsive layout consolidation', () => {
-  it('hides both the phone disclosure and actions even after resizing an expanded desktop menu', () => {
+  it('keeps upload and export available through a two-column phone disclosure', () => {
     const phoneCss = css.slice(css.indexOf('@media (max-width: 720px)'));
-    expect(phoneCss).toContain('.spectrum-toolbar-menu-toggle,\n  .app .shell .spectrum-mobile-layout .spectrum-toolbar-actions { display: none; }');
-    expect(phoneCss).not.toContain('.is-actions-expanded > .spectrum-toolbar-actions');
+    expect(phoneCss).toMatch(/\.spectrum-toolbar-menu-toggle \{\s*display: block;/);
+    expect(phoneCss).toContain('.spectrum-toolbar-actions { display: none; }');
+    expect(phoneCss).toMatch(/\.is-actions-expanded > \.spectrum-toolbar-actions \{\s*display: grid;[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
   });
   it('keeps wide actions inline and discloses a second-row menu based on available toolbar width', () => {
     expect(css).toContain('container: spectrum-toolbar / inline-size;');

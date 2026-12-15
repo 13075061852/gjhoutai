@@ -11,11 +11,14 @@ const status = () => document.getElementById('aiBalanceStatus')?.textContent;
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks();
   document.body.innerHTML = `<section class="ai-config"><form id="testForm">
-    <input id="testKey"><input id="testBase"><input id="testPrompt"><select id="testModel"></select>
-    <div class="config-actions-panel"><div class="action-buttons"></div></div>
+    <input id="testKey"><input id="testBase"><input id="testPrompt" name="systemPrompt"><select id="testModel" name="modelSelect"></select>
+    <div class="config-actions-panel"><div class="action-buttons"><button type="submit" class="save-btn"><span>保存配置</span></button></div>
+      <span id="configDirty" hidden>有未保存的更改</span><div id="configStatus"></div>
+    </div>
   </form></section>`;
   app = { refs: {
     aiConfigForm: document.getElementById('testForm'), openrouterApiKey: document.getElementById('testKey'),
+    configStatus: document.getElementById('configStatus'),
     openrouterBaseUrl: document.getElementById('testBase'), systemPrompt: document.getElementById('testPrompt'), modelSelect: document.getElementById('testModel'),
   }, utils: {
     escapeHtml: (value: unknown) => String(value ?? ''), normalizeBaseUrl: (value: string) => String(value || '').replace(/\/+$/, ''),
@@ -28,6 +31,79 @@ beforeEach(async () => {
   await import('./config');
 });
 afterEach(() => { app.config?.cleanup(); document.body.innerHTML = ''; });
+
+it('leaves the form unavailable and never migrates stale local data after a failed read', async () => {
+  app.utils.readJson = () => ({ aiProvider: 'deepseek', apiKey: 'old' });
+  vi.mocked(cloudConfig.get).mockRejectedValueOnce(new Error('offline'));
+  await expect(app.config.init()).rejects.toThrow('offline');
+  expect(cloudConfig.put).not.toHaveBeenCalled();
+  expect(document.querySelector('.config-ready')).toBeNull();
+  await app.config.init();
+  expect(document.querySelector('.config-ready')).not.toBeNull();
+  expect(app.config.getFormConfig().apiKey).toBe('test-key');
+});
+
+it('preserves dirty state across concurrent edits and submits only once after reinitialization', async () => {
+  await app.config.init();
+  await app.config.init();
+  let complete!: (ok: boolean) => void;
+  vi.mocked(cloudConfig.put).mockReturnValueOnce(new Promise<boolean>(resolve => { complete = resolve; }));
+  const form = app.refs.aiConfigForm;
+  const save = form.querySelector('.save-btn');
+  const edit = (value: string) => {
+    app.refs.systemPrompt.value = value;
+    app.refs.systemPrompt.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  edit('第一次修改');
+  expect(document.getElementById('configDirty')!.hidden).toBe(false);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  expect(save.disabled).toBe(true);
+  expect(cloudConfig.put).toHaveBeenCalledOnce();
+  edit('第二次修改');
+  complete(true);
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(document.getElementById('configDirty')!.hidden).toBe(false);
+  expect(app.refs.configStatus.textContent).toContain('后续更改尚未保存');
+  vi.mocked(cloudConfig.put).mockResolvedValueOnce(true);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => expect(document.getElementById('configDirty')!.hidden).toBe(true));
+});
+
+it('keeps model search focused while typing and selects without submitting the form', async () => {
+  const dropdown = document.createElement('div');
+  dropdown.innerHTML = '<button type="button" class="model-dropdown-trigger"><span></span></button><div class="model-dropdown-panel"></div>';
+  app.refs.aiConfigForm.appendChild(dropdown);
+  Object.assign(app.refs, {
+    modelDropdown: dropdown,
+    modelSelectPanel: dropdown.querySelector('.model-dropdown-panel'),
+    modelSelectTrigger: dropdown.querySelector('.model-dropdown-trigger'),
+    modelSelectTriggerLabel: dropdown.querySelector('span'),
+  });
+  vi.mocked(cloudConfig.get).mockResolvedValueOnce({ aiProvider: 'deepseek' });
+  await app.config.init();
+  app.refs.modelSelectTrigger.click();
+  const search = dropdown.querySelector<HTMLInputElement>('.model-dropdown-search-input')!;
+  search.focus();
+  search.value = 'pro';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(document.activeElement).toBe(search);
+  expect(document.getElementById('configDirty')!.hidden).toBe(true);
+  const first = dropdown.querySelector<HTMLButtonElement>('[data-model-value]')!;
+  expect(first.dataset.modelValue).toMatch(/pro/i);
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(document.activeElement).toBe(first);
+  first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  expect(document.activeElement).toBe(search);
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+  expect(dropdown.classList.contains('is-open')).toBe(true);
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  search.dispatchEvent(enter);
+  expect(enter.defaultPrevented).toBe(true);
+  expect(app.refs.modelSelect.value).toBe(first.dataset.modelValue);
+  expect(document.getElementById('configDirty')!.hidden).toBe(false);
+  expect(cloudConfig.put).not.toHaveBeenCalled();
+});
 
 it('merges live official prices for newly published model IDs and their version aliases', async () => {
   vi.mocked(fetchWithTimeout).mockImplementation(async (url) => {

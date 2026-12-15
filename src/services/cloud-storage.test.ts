@@ -5,6 +5,19 @@ import { cloudStorage } from './cloud-storage';
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('batched state and optimized image reads', () => {
+  it('distinguishes a new property library from a broken or unavailable endpoint', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(' null\n'))
+      .mockResolvedValueOnce(new Response('{'))
+      .mockResolvedValueOnce(new Response(''))
+      .mockResolvedValueOnce(new Response('null', { status: 404 }));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await cloudStorage.getPropertyData()).toBeNull();
+    await expect(cloudStorage.getPropertyData()).rejects.toThrow('JSON');
+    await expect(cloudStorage.getPropertyData()).rejects.toThrow('JSON');
+    await expect(cloudStorage.getPropertyData()).rejects.toThrow('404');
+  });
+
   it('requests a batch once with credentials and rejects incomplete results', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ values: { a: 'value', b: null } })))
       .mockResolvedValueOnce(new Response(JSON.stringify({ values: { a: 'value' } })));

@@ -4,11 +4,13 @@ import { mountOfficeDetailsOverlay, toggleOfficeDetailsOrientation } from '../..
 import { addOfficeSortHandles, bindOfficeTableSort } from './office-table-sort';
 import '../../../styles/pages/office-records-base.css';
 import { getLegacyApp } from '../../core/app-context';
-import { openAiAnalysisWithPrompt } from '../../../utils/aiEntry';
+import { analyzeRecords } from '../../../utils/aiEntry';
 import { LOCAL_STORAGE_KEYS } from '../../../services/local-storage-keys';
+import { approvalCount, calculateAshDerivedRow, formatAshNumber, hasDetail, nextRecordId, parseAshNumber } from './record-data';
 const officePageSizeOptions = [5, 10, 20, 50];
 const mutationControls = '[data-office-new], [data-office-edit], [data-office-delete], [data-office-save], [data-office-toggle-row-approval], [data-office-add-row], [data-office-remove-row], [data-office-add-column], [data-office-remove-column], [data-ash-new], [data-ash-edit], [data-ash-delete], [data-ash-save], [data-ash-add-row], [data-ash-remove-row]';
 import { createOfficeUi } from './shared';
+import { recordSections as officeRecordSections, renderRecordEmpty, renderRecordHeader, syncBanner } from './record-view';
 
 /** Office records only: sampling, coloring and ash measurements. */
 (function () {
@@ -34,10 +36,8 @@ const officeRecordTypes = {
     coloring: '配色记录',
   };
 
-const officeRecordSections = {
-    ...officeRecordTypes,
-    ash: '灰份记录',
-  };
+let compact = false;
+const canEdit = () => App.permissions?.canCurrentUserEditPage?.('office-records') === true;
 
 const officeFixedIndexColumn = '编号';
 
@@ -52,13 +52,6 @@ const getTodayCode = () => {
     const month = String(now.getMonth() + 1).padStart(2, '0');
     const day = String(now.getDate()).padStart(2, '0');
     return `${now.getFullYear()}-${month}-${day}`;
-  };
-
-const getTimeCode = () => {
-    const now = new Date();
-    const hour = String(now.getHours()).padStart(2, '0');
-    const minute = String(now.getMinutes()).padStart(2, '0');
-    return `${hour}:${minute}`;
   };
 
 const getOfficeRecordFallbackDate = () => getTodayCode();
@@ -117,7 +110,7 @@ const normalizeOfficeTableRows = (record = {} as any, columns = []) => {
     if (Array.isArray(record.tableRows) && record.tableRows.length) {
       return record.tableRows.map((row, rowIndex) => {
         const cells = Array.isArray(row) ? row : [];
-        return columns.map((_, index) => (index === 0 ? String(rowIndex + 1) : String(cells[index] || '').trim()));
+        return columns.map((_, index) => (index === 0 ? String(rowIndex + 1) : String(cells[index] ?? '').trim()));
       });
     }
     const components = parseOfficeComponents(record.componentsText || record.components);
@@ -156,7 +149,7 @@ const normalizeOfficeRecord = (record = {} as any, index = 0) => {
       || String(record.customerApproved || '').trim() === 'true'
     );
     const customerApprovedRows = type === 'sampling'
-      ? [...new Set((Array.isArray(record.customerApprovedRows)
+      ? [...new Set<number>((Array.isArray(record.customerApprovedRows)
         ? record.customerApprovedRows
         : legacyCustomerApproved ? tableRows.map((_, rowIndex) => rowIndex) : [])
         .map(Number)
@@ -200,8 +193,6 @@ let officeDetailsId = '';
 
 let officeDetailsKind = 'office';
 
-let officeRecordDraftNote = '办事记录自动保存到云端';
-
 const ASH_RECORD_STORAGE_KEY = LOCAL_STORAGE_KEYS.ashRecords;
 
 const ashRecordFields = [
@@ -221,42 +212,15 @@ const createAshDefaultRows = (count = 2) => Array.from({ length: count }, (_, in
     content: '',
   }));
 
-const parseAshNumber = (value = '') => {
-    const normalized = String(value || '').trim().replace(/,/g, '.').replace(/[^\d.-]/g, '');
-    if (!normalized) return NaN;
-    return Number(normalized);
-  };
-
-const formatAshNumber = (value, digits = 3) => {
-    if (!Number.isFinite(value)) return '';
-    return String(Number(value.toFixed(digits)));
-  };
-
-const calculateAshDerivedRow = (row = {} as any) => {
-    const cupWeight = parseAshNumber(row.cupWeight);
-    const materialWeight = parseAshNumber(row.materialWeight);
-    const residueWeight = parseAshNumber(row.residueWeight);
-    if (!Number.isFinite(cupWeight) || !Number.isFinite(materialWeight) || !Number.isFinite(residueWeight)) {
-      return row;
-    }
-    const residueMaterialWeight = residueWeight - cupWeight;
-    const content = materialWeight ? (residueMaterialWeight / materialWeight) * 100 : NaN;
-    return {
-      ...row,
-      residueMaterialWeight: formatAshNumber(residueMaterialWeight),
-      content: Number.isFinite(content) ? `${formatAshNumber(content, 2)}%` : '',
-    };
-  };
-
 const normalizeAshRows = (value) => {
     const rows = Array.isArray(value) && value.length ? value : createAshDefaultRows();
     return rows.map((row = {} as any, index) => calculateAshDerivedRow({
       index: String(index + 1),
-      cupWeight: String(row.cupWeight || row.cup || '').trim(),
-      materialWeight: String(row.materialWeight || row.material || '').trim(),
-      residueWeight: String(row.residueWeight || row.remainingWeight || '').trim(),
-      residueMaterialWeight: String(row.residueMaterialWeight || row.remainingMaterial || '').trim(),
-      content: String(row.content || row.ashContent || '').trim(),
+      cupWeight: String(row.cupWeight ?? row.cup ?? '').trim(),
+      materialWeight: String(row.materialWeight ?? row.material ?? '').trim(),
+      residueWeight: String(row.residueWeight ?? row.remainingWeight ?? '').trim(),
+      residueMaterialWeight: String(row.residueMaterialWeight ?? row.remainingMaterial ?? '').trim(),
+      content: String(row.content ?? row.ashContent ?? '').trim(),
     }));
   };
 
@@ -288,25 +252,67 @@ let ashRecordEditingId = '';
 
 let ashRecordModalOpen = false;
 
-let ashRecordDraftNote = '灰份记录自动保存到云端';
+let editorConflict = false;
+let editorOpener: { attribute: string; id: string } | undefined;
+let listError = '';
+const syncErrors = new Set<string>();
+const retrying = new Set<string>();
 
-const notifyAction = (message, tone = 'success', key = '') => {
-    App.notify?.show?.({
-      title: tone === 'warn' ? '需要处理' : '操作完成',
-      message,
-      tone,
-      key: key || `${tone}:${message}`,
+function renderSyncErrors() {
+    const categories = Array.from(syncErrors, (key) => key === ASH_RECORD_STORAGE_KEY ? '灰份' : '送样与配色');
+    refs.businessPageContent?.querySelectorAll('[data-office-sync]').forEach((banner: HTMLElement) => {
+      banner.hidden = syncErrors.size === 0;
+      if (banner.hidden) return;
+      banner.querySelector('span').textContent = `${categories.join('、')}记录尚未同步到服务器，重试前请保留此页面。`;
+      const retry = banner.querySelector('button');
+      retry.disabled = retrying.size > 0 || !canEdit();
+      retry.textContent = retrying.size > 0 ? '同步中…' : '重试同步';
     });
+  }
+
+function handleSyncResult(event: CustomEvent<{ key: string }>) {
+    const key = event.detail?.key;
+    if (key !== OFFICE_RECORD_STORAGE_KEY && key !== ASH_RECORD_STORAGE_KEY) return;
+    retrying.delete(key);
+    if (event.type === 'gjh:cloud-sync-error') syncErrors.add(key);
+    else syncErrors.delete(key);
+    renderSyncErrors();
+  }
+
+const showError = (message: string, focus?: string) => {
+    const root = refs.businessPageContent;
+    const error = root?.querySelector('[role="dialog"] [data-office-error]') || root?.querySelector('[data-office-error]');
+    if (!error?.closest('[role="dialog"]')) listError = message;
+    if (error) {
+      error.textContent = message;
+      error.hidden = false;
+    }
+    if (focus) root?.querySelector(focus)?.focus();
+    return false;
+  };
+
+// Publish a new in-memory snapshot only after its local write succeeded.
+const persist = <T>(key: string, current: T[], next: T[]) => {
+    if (utils.writeJson(key, next) === false) {
+      return showError('保存失败，请检查浏览器可用存储空间后重试。');
+    }
+    current.splice(0, current.length, ...next);
+    listError = '';
+    refs.businessPageContent?.querySelectorAll('[data-office-error]').forEach((error: HTMLElement) => { error.hidden = true; });
+    return true;
+  };
+
+const saveRecord = <T>(key: string, current: T[], index: number, record: T) => {
+    if (editorConflict) return showError('此记录已在其他位置变更，请先复制修改内容，再重新打开记录核对。');
+    const next = current.slice();
+    if (index < 0) next.unshift(record);
+    else next[index] = record;
+    return persist(key, current, next);
   };
 
 const getOfficeRecordIndex = (id) => officeRecords.findIndex((record) => record.id === id);
 
 const getOfficeRecordLabel = (type = officeRecordActiveType) => officeRecordSections[type] || officeRecordTypes.sampling;
-
-const persistOfficeRecords = (note = '办事记录已保存') => {
-    officeRecordDraftNote = note;
-    utils.writeJson(OFFICE_RECORD_STORAGE_KEY, officeRecords);
-  };
 
 const getOfficeRecordFormRecord = () => {
     const root = refs.businessPageContent;
@@ -320,10 +326,10 @@ const getOfficeRecordFormRecord = () => {
         .map((input) => String(input.value || '').trim()));
     const customerApprovedRows = [...(root?.querySelectorAll('[data-office-table-row]') || [])]
       .map((row, rowIndex) => row.querySelector('[data-office-row-approved]')?.checked ? rowIndex : -1)
-      .filter((rowIndex) => rowIndex >= 0);
+      .filter((rowIndex) => hasDetail(tableRows[rowIndex]));
     return normalizeOfficeRecord({
       ...editingRecord,
-      id: editingRecord.id || `OR-${getTodayCode().replace(/-/g, '')}-${String(officeRecords.length + 1).padStart(2, '0')}`,
+      id: editingRecord.id || nextRecordId(officeRecords, 'OR', getTodayCode()),
       type: officeRecordActiveType,
       project: read('project'),
       date: editingRecord.date || getTodayCode(),
@@ -337,23 +343,10 @@ const getOfficeRecordFormRecord = () => {
 
 const saveOfficeRecord = () => {
     const record = getOfficeRecordFormRecord();
-    const hasTableContent = record.tableRows.some((row) => row.some((cell) => String(cell || '').trim()));
-    if (!record.project || !hasTableContent) {
-      officeRecordDraftNote = '请填写客户/项目，并至少录入一行明细内容';
-      notifyAction(officeRecordDraftNote, 'warn', 'office-record-required-fields');
-      return false;
-    }
+    if (!record.project) return showError('请填写客户或项目名称。', '[data-office-field="project"]');
+    if (!record.tableRows.some(hasDetail)) return showError('请至少录入一行明细内容。', '[data-office-table-cell="1"]');
     const index = getOfficeRecordIndex(officeRecordEditingId);
-    if (index >= 0) {
-      officeRecords[index] = record;
-      persistOfficeRecords(`已更新${getOfficeRecordLabel(record.type)} ${record.id} · ${getTimeCode()}`);
-      notifyAction(`已保存${getOfficeRecordLabel(record.type)} ${record.id}`, 'success', `office-record-save:${record.id}`);
-      return true;
-    }
-    officeRecords.unshift(record);
-    persistOfficeRecords(`已新增${getOfficeRecordLabel(record.type)} ${record.id} · ${getTimeCode()}`);
-    notifyAction(`已新增${getOfficeRecordLabel(record.type)} ${record.id}`, 'success', `office-record-save:${record.id}`);
-    return true;
+    return saveRecord(OFFICE_RECORD_STORAGE_KEY, officeRecords, index, record);
   };
 
 const deleteOfficeRecord = async (id) => {
@@ -366,9 +359,8 @@ const deleteOfficeRecord = async (id) => {
       confirmText: '确认删除',
     });
     if (!confirmed) return;
-    officeRecords.splice(index, 1);
-    persistOfficeRecords(`已删除${getOfficeRecordLabel(record.type)} ${id} · ${getTimeCode()}`);
-    notifyAction(`已删除${getOfficeRecordLabel(record.type)} ${id}`, 'success', `office-record-delete:${id}`);
+    if (!officeRecords.includes(record)) return showError('记录已变更，请核对后再删除。');
+    persist(OFFICE_RECORD_STORAGE_KEY, officeRecords, officeRecords.filter((item) => item !== record));
   };
 
 const toggleOfficeRecordRowApproval = (id, rowIndex) => {
@@ -380,23 +372,24 @@ const toggleOfficeRecordRowApproval = (id, rowIndex) => {
     const nextApproved = !approvedRows.has(rowIndex);
     if (nextApproved) approvedRows.add(rowIndex);
     else approvedRows.delete(rowIndex);
-    officeRecords[index] = normalizeOfficeRecord({
+    const next = officeRecords.slice();
+    next[index] = normalizeOfficeRecord({
       ...record,
       customerApproved: false,
       customerApprovedRows: [...approvedRows],
       updatedAt: new Date().toISOString(),
     }, index);
-    persistOfficeRecords(`${nextApproved ? '已标记' : '已取消'}第 ${rowIndex + 1} 条客户认可 ${record.id} · ${getTimeCode()}`);
+    if (!persist(OFFICE_RECORD_STORAGE_KEY, officeRecords, next)) return null;
     return nextApproved;
   };
 
-const getOfficeTableFilledRows = (record) => (record.tableRows || []).filter((row) => row.some((cell) => String(cell || '').trim()));
+const getOfficeTableFilledRows = (record) => (record.tableRows || []).filter(hasDetail);
 
 const renderOfficeTableSummary = (record) => {
     const columns = record.tableColumns || [];
     const rows = (record.tableRows || [])
       .map((row, rowIndex) => ({ row, rowIndex }))
-      .filter(({ row }) => row.some((cell) => String(cell || '').trim()));
+      .filter(({ row }) => hasDetail(row));
     if (!columns.length && !rows.length) return '<span class="biz-office-muted">未配置明细表</span>';
     if (!rows.length) return '<span class="biz-office-muted">未填写明细</span>';
     const visibleColumns = columns;
@@ -408,7 +401,7 @@ const renderOfficeTableSummary = (record) => {
           <tbody>${rows.map(({ row, rowIndex }) => `
             <tr>
               ${visibleColumns.map((_, index) => `<td>${esc(row[index] || '--')}</td>`).join('')}
-              ${hasRowApproval ? `<td><button class="biz-office-row-approval ${record.customerApprovedRows.includes(rowIndex) ? 'is-approved' : ''}" type="button" data-office-toggle-row-approval="${esc(record.id)}" data-office-row-index="${rowIndex}">${record.customerApprovedRows.includes(rowIndex) ? '已认可' : '待确认'}</button></td>` : ''}
+              ${hasRowApproval ? `<td><button class="biz-office-row-approval ${record.customerApprovedRows.includes(rowIndex) ? 'is-approved' : ''}" type="button" aria-pressed="${record.customerApprovedRows.includes(rowIndex)}" data-office-toggle-row-approval="${esc(record.id)}" data-office-row-index="${rowIndex}">${record.customerApprovedRows.includes(rowIndex) ? '已认可' : '待确认'}</button></td>` : ''}
             </tr>
           `).join('')}</tbody>
         </table>
@@ -422,16 +415,20 @@ const getOfficeSectionCount = (type) => (
       : officeRecords.filter((record) => record.type === type).length
   );
 
-const renderOfficeSectionTabs = () => `
-  <div class="biz-office-tabs" role="tablist" aria-label="办事记录板块" data-office-active-type="${esc(officeRecordActiveType)}">
-    ${Object.entries(officeRecordSections).map(([type, label]) => `
-      <button class="${type === officeRecordActiveType ? 'is-active' : ''}" type="button" role="tab" aria-selected="${type === officeRecordActiveType ? 'true' : 'false'}" data-office-type="${esc(type)}">
-        <span>${esc(label)}</span>
-        <em class="biz-office-tab-count">${getOfficeSectionCount(type)}</em>
-      </button>
-    `).join('')}
-  </div>
-`;
+const renderHeader = () => {
+    const ash = officeRecordActiveType === 'ash';
+    const hint = ash ? '搜索名称、批次或数值' : '搜索客户、项目或明细';
+    return renderRecordHeader({
+      active: officeRecordActiveType, compact, count: getOfficeSectionCount, error: listError, canEdit: canEdit(),
+      search: renderSearchBox({
+        className: 'biz-formula-table-search biz-office-search',
+        placeholder: window.innerWidth <= 500 ? '搜索记录' : hint,
+        label: hint,
+        value: ash ? ashRecordSearchQuery : officeRecordSearchQuery,
+        attributes: { title: hint, [ash ? 'data-ash-search' : 'data-office-search']: '' },
+      }),
+    });
+  };
 
 const getOfficeCardPreviewItems = (record) => {
     const columns = record.tableColumns || [];
@@ -449,9 +446,7 @@ const getOfficeCardPreviewItems = (record) => {
 const renderOfficeRecordCard = (record) => {
     const filledRows = getOfficeTableFilledRows(record);
     const rowCount = filledRows.length;
-    const approvedCount = record.type === 'sampling'
-      ? (record.customerApprovedRows || []).filter((idx) => idx >= 0 && idx < (record.tableRows || []).length).length
-      : 0;
+    const approvedCount = record.type === 'sampling' ? approvalCount(record) : 0;
     const previewItems = getOfficeCardPreviewItems(record);
     const statusBadge = record.type === 'sampling'
       ? (approvedCount > 0 && approvedCount >= rowCount && rowCount > 0
@@ -464,6 +459,7 @@ const renderOfficeRecordCard = (record) => {
       <article class="biz-office-record-card" data-office-view="${esc(record.id)}">
         <div class="biz-office-record-top">
           <button type="button" class="biz-office-card-open" data-office-view="${esc(record.id)}" aria-haspopup="dialog">
+            <span class="biz-office-code"><i class="ti ${record.type === 'sampling' ? 'ti-flask' : 'ti-palette'}" aria-hidden="true"></i>${esc(record.id)}</span>
             <div class="biz-office-card-title-row">
               <strong>${esc(record.project || '未填写客户/项目')}</strong>
               ${statusBadge}
@@ -482,7 +478,7 @@ const renderOfficeRecordCard = (record) => {
               <i class="ti ti-pencil" aria-hidden="true"></i>
             </button>
             <button class="is-danger" type="button" data-office-delete="${esc(record.id)}" aria-label="删除${esc(record.id)}">
-              <i class="ti ti-x" aria-hidden="true"></i>
+              <i class="ti ti-trash" aria-hidden="true"></i>
             </button>
           </div>
         </div>
@@ -492,7 +488,7 @@ const renderOfficeRecordCard = (record) => {
             <span>·</span>
             <span>${rowCount} 条明细</span>
           </span>
-          <span class="biz-office-card-hint">查看详细数据<i class="ti ti-chevron-right" aria-hidden="true"></i></span>
+          <button class="material-entry" type="button" data-record-ai="office" data-record-id="${esc(record.id)}" aria-label="AI 分析记录 ${esc(record.id)}"><i class="ti ti-brain" aria-hidden="true"></i>AI 分析</button>
         </div>
       </article>
     `;
@@ -521,6 +517,8 @@ const renderOfficeDetails = () => {
             </div>
           </header>
           <div class="biz-office-details-body">
+            <div data-office-error role="alert" hidden></div>
+            ${syncBanner}
             ${metaParts.length ? `<p class="biz-office-details-meta">${esc(metaParts.join(' · '))}</p>` : ''}
             ${ashRecord ? renderAshMeasurementTable(ashRecord) : renderOfficeTableSummary(officeRecord)}
           </div>
@@ -601,16 +599,18 @@ const getOfficeDialogContentWidth = (columnCount: number, hasRowApproval: boolea
 const renderOfficeRecords = () => {
     if (officeRecordActiveType === 'ash') return renderAshRecords();
     const typeRows = officeRecords.filter((record) => record.type === officeRecordActiveType);
-    const visibleRows = typeRows.filter((record) => {
+    const query = officeRecordSearchQuery.trim().toLowerCase();
+    const visibleRows = !query ? typeRows : typeRows.filter((record) => {
       const haystack = [
         record.id,
+        record.date,
         record.project,
         record.target,
-        record.type === 'sampling' ? `客户认可 ${(record.customerApprovedRows || []).length}/${(record.tableRows || []).length}` : '',
+        record.type === 'sampling' ? `客户认可 ${approvalCount(record)}/${getOfficeTableFilledRows(record).length}` : '',
         ...(record.tableColumns || []),
         ...(record.tableRows || []).flat(),
       ].join(' ').toLowerCase();
-      return haystack.includes(officeRecordSearchQuery.toLowerCase());
+      return haystack.includes(query);
     });
     const totalPages = Math.max(1, Math.ceil(visibleRows.length / officeRecordPageSize));
     officeRecordListPage = Math.min(Math.max(1, officeRecordListPage), totalPages);
@@ -628,29 +628,9 @@ const renderOfficeRecords = () => {
     return `
       <section class="biz-office-page">
         <section class="business-panel biz-office-table-panel">
-          <div class="biz-formula-table-head biz-office-table-head">
-            <div class="biz-formula-table-actions biz-office-table-actions">
-              ${renderOfficeSectionTabs()}
-              ${renderSearchBox({
-                className: 'biz-formula-table-search biz-office-search',
-                placeholder: '搜索客户、列名、单元格内容',
-                value: officeRecordSearchQuery,
-                attributes: { 'data-office-search': '' },
-              })}
-              <button class="biz-formula-new-btn" type="button" data-office-new>
-                <i class="ti ti-plus" aria-hidden="true"></i>
-                <span>新建</span>
-              </button>
-            </div>
-          </div>
-          <div class="biz-office-record-list" data-office-list-key="${esc(JSON.stringify([officeRecordActiveType, officeRecordSearchQuery, officeRecordListPage, officeRecordPageSize]))}">
-            ${pagedRows.length ? pagedRows.map(renderOfficeRecordCard).join('') : `
-              <div class="biz-office-empty-list">
-                <i class="ti ti-clipboard-list" aria-hidden="true"></i>
-                <strong>${officeRecordSearchQuery ? '未找到匹配的记录' : `暂无${esc(getOfficeRecordLabel())}`}</strong>
-                <span>${officeRecordSearchQuery ? '尝试调整搜索关键词或切换板块' : `点击右上角新建${esc(getOfficeRecordLabel())}`}</span>
-              </div>
-            `}
+          ${renderHeader()}
+          <div id="office-results" role="tabpanel" aria-labelledby="office-tab-${officeRecordActiveType}" class="biz-office-record-list${compact ? ' is-compact' : ''}" data-office-list-key="${esc(JSON.stringify([officeRecordActiveType, officeRecordSearchQuery, officeRecordListPage, officeRecordPageSize]))}">
+            ${pagedRows.length ? pagedRows.map(renderOfficeRecordCard).join('') : renderRecordEmpty(officeRecordActiveType, Boolean(officeRecordSearchQuery), canEdit())}
           </div>
           <div class="biz-formula-pagination biz-office-pagination">
             <div class="biz-office-result-count">${officeRecordSearchQuery ? `匹配 ${visibleRows.length} / ${typeRows.length} 条记录` : `共 ${visibleRows.length} 条记录`}</div>
@@ -680,7 +660,7 @@ const renderOfficeRecords = () => {
             <div class="biz-inventory-material-dialog biz-office-dialog dialog-card" style="--biz-office-dialog-content-width:${modalDialogContentWidth}px" role="dialog" aria-modal="true" aria-labelledby="officeRecordModalTitle">
               <div class="biz-inventory-dialog-head">
                 <div class="biz-office-modal-head-title">
-                  <span class="biz-office-modal-badge">${esc(getOfficeRecordLabel(modalRecord.type))}</span>
+                  <i class="ti ti-clipboard-list" aria-hidden="true"></i>
                   <h2 id="officeRecordModalTitle">${officeRecordEditingId ? `编辑${esc(getOfficeRecordLabel(modalRecord.type))}` : `新建${esc(getOfficeRecordLabel())}`}</h2>
                 </div>
                 <button class="biz-inventory-icon-btn dialog-close" type="button" aria-label="关闭办事记录弹窗" data-office-close>
@@ -700,6 +680,7 @@ const renderOfficeRecords = () => {
                 </div>
                 ${renderOfficeEditableTable(modalRecord)}
                 <div class="biz-inventory-modal-actions biz-office-modal-actions">
+                  <div data-office-error role="alert" hidden></div>
                   <button class="biz-inventory-ghost-btn" type="button" data-office-cancel>取消</button>
                   <button class="biz-inventory-primary-btn" type="button" data-office-save>保存记录</button>
                 </div>
@@ -712,11 +693,6 @@ const renderOfficeRecords = () => {
   };
 
 const getAshRecordIndex = (id) => ashRecords.findIndex((record) => record.id === id);
-
-const persistAshRecords = (note = '灰份记录已保存') => {
-    ashRecordDraftNote = note;
-    utils.writeJson(ASH_RECORD_STORAGE_KEY, ashRecords);
-  };
 
 const getAshFilledRows = (record) => (record.rows || []).filter((row) => (
     ashRecordFields.some(([key]) => String(row[key] || '').trim())
@@ -748,6 +724,7 @@ const renderAshRecordCard = (record) => {
       <article class="biz-office-record-card biz-ash-card" data-ash-view="${esc(record.id)}">
         <div class="biz-office-record-top">
           <button type="button" class="biz-office-card-open" data-ash-view="${esc(record.id)}" aria-haspopup="dialog">
+            <span class="biz-office-code"><i class="ti ti-flask-2" aria-hidden="true"></i>${esc(record.id)}</span>
             <div class="biz-office-card-title-row">
               <strong>${esc(record.name || '未填写名称')}</strong>
               ${avgContent ? `<span class="biz-office-status-badge is-partial">均值 ${esc(avgContent)}</span>` : ''}
@@ -766,7 +743,7 @@ const renderAshRecordCard = (record) => {
               <i class="ti ti-pencil" aria-hidden="true"></i>
             </button>
             <button class="is-danger" type="button" data-ash-delete="${esc(record.id)}" aria-label="删除${esc(record.id)}">
-              <i class="ti ti-x" aria-hidden="true"></i>
+              <i class="ti ti-trash" aria-hidden="true"></i>
             </button>
           </div>
         </div>
@@ -776,7 +753,7 @@ const renderAshRecordCard = (record) => {
             <span>·</span>
             <span>${filledRows.length} 条明细</span>
           </span>
-          <span class="biz-office-card-hint">查看详细数据<i class="ti ti-chevron-right" aria-hidden="true"></i></span>
+          <button class="material-entry" type="button" data-record-ai="ash" data-record-id="${esc(record.id)}" aria-label="AI 分析记录 ${esc(record.id)}"><i class="ti ti-brain" aria-hidden="true"></i>AI 分析</button>
         </div>
       </article>
     `;
@@ -837,7 +814,7 @@ const getAshRecordFormRecord = () => {
     });
     return normalizeAshRecord({
       ...editingRecord,
-      id: editingRecord.id || `ASH-${getTodayCode().replace(/-/g, '')}-${String(ashRecords.length + 1).padStart(2, '0')}`,
+      id: editingRecord.id || nextRecordId(ashRecords, 'ASH', getTodayCode()),
       date: read('date') || getTodayCode(),
       name: read('name'),
       batch: read('batch'),
@@ -849,22 +826,10 @@ const getAshRecordFormRecord = () => {
 const saveAshRecord = () => {
     const record = getAshRecordFormRecord();
     const hasRowContent = record.rows.some((row) => ashRecordFields.some(([key]) => String(row[key] || '').trim()));
-    if (!record.name || !hasRowContent) {
-      ashRecordDraftNote = '请填写名称，并至少录入一行检测明细';
-      notifyAction(ashRecordDraftNote, 'warn', 'ash-record-required-fields');
-      return false;
-    }
+    if (!record.name) return showError('请填写样品名称。', '[data-ash-field="name"]');
+    if (!hasRowContent) return showError('请至少录入一行检测明细。', '[data-ash-row-field="cupWeight"]');
     const index = getAshRecordIndex(ashRecordEditingId);
-    if (index >= 0) {
-      ashRecords[index] = record;
-      persistAshRecords(`已更新灰份记录 ${record.id} · ${getTimeCode()}`);
-      notifyAction(`已保存灰份记录 ${record.id}`, 'success', `ash-record-save:${record.id}`);
-      return true;
-    }
-    ashRecords.unshift(record);
-    persistAshRecords(`已新增灰份记录 ${record.id} · ${getTimeCode()}`);
-    notifyAction(`已新增灰份记录 ${record.id}`, 'success', `ash-record-save:${record.id}`);
-    return true;
+    return saveRecord(ASH_RECORD_STORAGE_KEY, ashRecords, index, record);
   };
 
 const deleteAshRecord = async (id) => {
@@ -877,13 +842,13 @@ const deleteAshRecord = async (id) => {
       confirmText: '删除记录',
     });
     if (!confirmed) return;
-    ashRecords.splice(index, 1);
-    persistAshRecords(`已删除灰份记录 ${id} · ${getTimeCode()}`);
-    notifyAction(`已删除灰份记录 ${id}`, 'success', `ash-record-delete:${id}`);
+    if (!ashRecords.includes(record)) return showError('记录已变更，请核对后再删除。');
+    persist(ASH_RECORD_STORAGE_KEY, ashRecords, ashRecords.filter((item) => item !== record));
   };
 
 const renderAshRecords = () => {
-    const visibleRows = ashRecords.filter((record) => {
+    const query = ashRecordSearchQuery.trim().toLowerCase();
+    const visibleRows = !query ? ashRecords : ashRecords.filter((record) => {
       const haystack = [
         record.id,
         record.date,
@@ -891,7 +856,7 @@ const renderAshRecords = () => {
         record.batch,
         ...(record.rows || []).flatMap((row) => [row.index, ...ashRecordFields.map(([key]) => row[key])]),
       ].join(' ').toLowerCase();
-      return haystack.includes(ashRecordSearchQuery.toLowerCase());
+      return haystack.includes(query);
     });
     const totalPages = Math.max(1, Math.ceil(visibleRows.length / ashRecordPageSize));
     ashRecordListPage = Math.min(Math.max(1, ashRecordListPage), totalPages);
@@ -906,29 +871,9 @@ const renderAshRecords = () => {
     return `
       <section class="biz-office-page biz-ash-page">
         <section class="business-panel biz-office-table-panel">
-          <div class="biz-formula-table-head biz-office-table-head">
-            <div class="biz-formula-table-actions biz-office-table-actions">
-              ${renderOfficeSectionTabs()}
-              ${renderSearchBox({
-                className: 'biz-formula-table-search biz-office-search',
-                placeholder: '搜索日期、名称、批次、检测数值',
-                value: ashRecordSearchQuery,
-                attributes: { 'data-ash-search': '' },
-              })}
-              <button class="biz-formula-new-btn" type="button" data-ash-new>
-                <i class="ti ti-plus" aria-hidden="true"></i>
-                <span>新建</span>
-              </button>
-            </div>
-          </div>
-          <div class="biz-office-record-list" data-office-list-key="${esc(JSON.stringify(['ash', ashRecordSearchQuery, ashRecordListPage, ashRecordPageSize]))}">
-            ${pagedRows.length ? pagedRows.map(renderAshRecordCard).join('') : `
-              <div class="biz-office-empty-list">
-                <i class="ti ti-clipboard-list" aria-hidden="true"></i>
-                <strong>${ashRecordSearchQuery ? '未找到匹配的灰份记录' : '暂无灰份记录'}</strong>
-                <span>${ashRecordSearchQuery ? '尝试调整搜索关键词' : '点击右上角新建灰份记录'}</span>
-              </div>
-            `}
+          ${renderHeader()}
+          <div id="office-results" role="tabpanel" aria-labelledby="office-tab-ash" class="biz-office-record-list${compact ? ' is-compact' : ''}" data-office-list-key="${esc(JSON.stringify(['ash', ashRecordSearchQuery, ashRecordListPage, ashRecordPageSize]))}">
+            ${pagedRows.length ? pagedRows.map(renderAshRecordCard).join('') : renderRecordEmpty('ash', Boolean(ashRecordSearchQuery), canEdit())}
           </div>
           <div class="biz-formula-pagination biz-office-pagination">
             <div class="biz-office-result-count">${ashRecordSearchQuery ? `匹配 ${visibleRows.length} / ${ashRecords.length} 条记录` : `共 ${visibleRows.length} 条记录`}</div>
@@ -958,7 +903,7 @@ const renderAshRecords = () => {
             <div class="biz-inventory-material-dialog biz-office-dialog dialog-card" role="dialog" aria-modal="true" aria-labelledby="ashRecordModalTitle">
               <div class="biz-inventory-dialog-head">
                 <div class="biz-office-modal-head-title">
-                  <span class="biz-office-modal-badge">灰份记录</span>
+                  <i class="ti ti-flask" aria-hidden="true"></i>
                   <h2 id="ashRecordModalTitle">${ashRecordEditingId ? '编辑灰份记录' : '新建灰份记录'}</h2>
                 </div>
                 <button class="biz-inventory-icon-btn dialog-close" type="button" aria-label="关闭灰份记录弹窗" data-ash-close>
@@ -969,7 +914,7 @@ const renderAshRecords = () => {
                 <div class="biz-office-form-grid is-ash-grid">
                   <label>
                     <span>名称 <em class="biz-office-required">*</em></span>
-                    <input type="text" value="${esc(modalRecord.name)}" placeholder="样品名称" data-ash-field="name">
+                    <input type="text" value="${esc(modalRecord.name)}" placeholder="样品名称" data-ash-field="name" aria-required="true">
                   </label>
                   <label>
                     <span>日期</span>
@@ -982,6 +927,7 @@ const renderAshRecords = () => {
                 </div>
                 ${renderAshEditableRows(modalRecord)}
                 <div class="biz-inventory-modal-actions biz-office-modal-actions">
+                  <div data-office-error role="alert" hidden></div>
                   <button class="biz-inventory-ghost-btn" type="button" data-ash-cancel>取消</button>
                   <button class="biz-inventory-primary-btn" type="button" data-ash-save>保存记录</button>
                 </div>
@@ -1000,8 +946,8 @@ const syncAshDerivedFields = (row) => {
       cupWeight: getInput('cupWeight')?.value || '',
       materialWeight: getInput('materialWeight')?.value || '',
       residueWeight: getInput('residueWeight')?.value || '',
-      residueMaterialWeight: getInput('residueMaterialWeight')?.value || '',
-      content: getInput('content')?.value || '',
+      residueMaterialWeight: '',
+      content: '',
     });
     const residueInput = getInput('residueMaterialWeight');
     const contentInput = getInput('content');
@@ -1095,6 +1041,10 @@ const createOfficeEditableTableElement = () => {
 
 function render(pageId = 'office-records', def = {} as any) {
     if (pageId !== 'office-records' || !refs.businessPageContent) return;
+    clearSearchTimer();
+    // A background refresh can request a render after it updates the arrays.
+    // Keep the current editor's unsaved inputs intact until the user closes it.
+    if ((officeRecordModalOpen || ashRecordModalOpen) && refs.businessPageContent.querySelector('.biz-office-modal')) return;
     if (!def.officeOverlayExitComplete) {
       const overlay = (!officeRecordModalOpen ? refs.businessPageContent.querySelector('[data-office-modal]') : null) || (!ashRecordModalOpen ? refs.businessPageContent.querySelector('[data-ash-modal]') : null);
       if (overlay && deferOfficeOverlayClose(overlay, () => render(pageId, { officeOverlayExitComplete: true }))) return;
@@ -1103,20 +1053,46 @@ function render(pageId = 'office-records', def = {} as any) {
     refs.businessPageContent.closest('.business-page')?.classList.add('biz-inventory-active');
     const restoreScroll = captureOfficeListScroll(refs.businessPageContent);
     refs.businessPageContent.innerHTML = decorateOfficeMarkup(renderOfficeRecords());
-    if (App.permissions?.canCurrentUserEditPage?.('office-records') !== true) {
+    renderSyncErrors();
+    if (!canEdit()) {
       refs.businessPageContent.querySelectorAll(mutationControls).forEach((button: HTMLButtonElement) => { button.disabled = true; button.title = '当前账户只有读取权限'; });
     }
     refs.businessPageContent.querySelectorAll('[data-office-details-overlay], [data-office-modal], [data-ash-modal]').forEach((overlay: HTMLElement) => mountOfficeDetailsOverlay(overlay));
     refs.businessPageContent.querySelectorAll('.biz-office-detail-scroll table:has([data-office-table-column])').forEach(syncOfficeDetailTableControls);
     App.customSelects?.enhanceAll?.(refs.businessPageContent);
     restoreScroll();
+    if (editorOpener && !officeRecordModalOpen && !ashRecordModalOpen) {
+      const { attribute, id } = editorOpener;
+      editorOpener = undefined;
+      const opener = Array.from<HTMLButtonElement>(refs.businessPageContent.querySelectorAll(`[${attribute}]`))
+        .find(button => button.getAttribute(attribute) === id);
+      (opener || refs.businessPageContent.querySelector('[data-office-type].is-active'))?.focus({ preventScroll: true });
+    }
   }
 
-const refreshFromLocalStorage = (changedKeys = []) => {
+const refreshFromLocalStorage = (changedKeys: string[] = []) => {
     if (changedKeys.length && !changedKeys.some(key => key === OFFICE_RECORD_STORAGE_KEY || key === ASH_RECORD_STORAGE_KEY)) return;
-    officeRecords.splice(0, officeRecords.length, ...normalizeOfficeRecords(utils.readJson(OFFICE_RECORD_STORAGE_KEY, null)));
-    ashRecords.splice(0, ashRecords.length, ...normalizeAshRecords(utils.readJson(ASH_RECORD_STORAGE_KEY, null)));
-    if (refs.placeholderPageSection?.classList.contains('active')) render('office-records');
+    const snapshot = () => JSON.stringify(
+      officeRecordModalOpen ? officeRecords[getOfficeRecordIndex(officeRecordEditingId)]
+        : ashRecordModalOpen ? ashRecords[getAshRecordIndex(ashRecordEditingId)] : undefined,
+      (key, value) => key === 'updatedAt' ? undefined : value,
+    );
+    const before = snapshot();
+    if (!changedKeys.length || changedKeys.includes(OFFICE_RECORD_STORAGE_KEY)) {
+      officeRecords.splice(0, officeRecords.length, ...normalizeOfficeRecords(utils.readJson(OFFICE_RECORD_STORAGE_KEY, null)));
+    }
+    if (!changedKeys.length || changedKeys.includes(ASH_RECORD_STORAGE_KEY)) {
+      ashRecords.splice(0, ashRecords.length, ...normalizeAshRecords(utils.readJson(ASH_RECORD_STORAGE_KEY, null)));
+    }
+    if (officeRecordModalOpen || ashRecordModalOpen) {
+      if (before !== snapshot()) {
+        editorConflict = true;
+        showError('此记录已在其他位置变更，请先复制修改内容，再重新打开记录核对。');
+      }
+      return;
+    }
+    // Cached pages do not run init again when returning from AI analysis.
+    if (refs.businessPageContent?.querySelector('.biz-office-page')) render('office-records');
   };
 
 const restoreSearchInputState = (selector, value, selectionStart = value.length, selectionEnd = selectionStart) => {
@@ -1131,6 +1107,10 @@ const restoreSearchInputState = (selector, value, selectionStart = value.length,
 const handleOfficeInput = (event) => {
 if (!(event.target instanceof Element)) return;
 if (event.target.matches('select')) return;
+if (!editorConflict && event.target.closest('.biz-office-editor')) {
+      const error = event.target.closest('.biz-office-editor').querySelector('[data-office-error]');
+      if (error) error.hidden = true;
+    }
 if (event.target.hasAttribute('data-office-search')) {
       officeRecordSearchQuery = event.target.value;
       officeRecordListPage = 1;
@@ -1204,7 +1184,34 @@ if (event.target.hasAttribute('data-ash-page-size')) {
 
 const handleOfficeClick = async (event) => {
 if (!(event.target instanceof Element)) return;
-if (event.target.closest(mutationControls) && App.permissions?.canCurrentUserEditPage?.('office-records') !== true) return;
+if (event.target.closest(mutationControls) && !canEdit()) return;
+if (event.target.closest('[data-office-retry]') && canEdit()) {
+      syncErrors.forEach((key) => {
+        if (retrying.has(key)) return;
+        const latest = utils.readJson(key, null);
+        if (!Array.isArray(latest) || utils.writeJson(key, latest) === false) {
+          showError('无法读取或保存本地记录，请检查浏览器存储。');
+          return;
+        }
+        retrying.add(key);
+      });
+      renderSyncErrors();
+      return;
+    }
+if (event.target.closest('[data-office-clear]')) {
+      officeRecordSearchQuery = '';
+      ashRecordSearchQuery = '';
+      render('office-records');
+      refs.businessPageContent.querySelector('.biz-office-search input')?.focus();
+      return;
+    }
+const layout = event.target.closest('[data-office-layout]');
+if (layout) {
+      compact = layout.dataset.officeLayout === 'list';
+      refs.businessPageContent.querySelector('.biz-office-record-list')?.classList.toggle('is-compact', compact);
+      refs.businessPageContent.querySelectorAll('[data-office-layout]').forEach((button) => button.setAttribute('aria-pressed', String(button === layout)));
+      return;
+    }
 const datePickerTrigger = event.target.closest('[data-date-picker-trigger]');
 if (datePickerTrigger && refs.businessPageContent.contains(datePickerTrigger)) {
       const input = datePickerTrigger.querySelector('input[type="date"]');
@@ -1237,12 +1244,9 @@ if (officeTypeButton && refs.businessPageContent.contains(officeTypeButton)) {
         officeRecordEditingId = '';
         ashRecordModalOpen = false;
         ashRecordEditingId = '';
-        const tabs = officeTypeButton.closest('.biz-office-tabs');
-        tabs?.setAttribute('data-office-active-type', type);
-        tabs?.querySelectorAll('[data-office-type]').forEach((button) => {
-          button.classList.toggle('is-active', button.getAttribute('data-office-type') === type);
-        });
-        window.setTimeout(() => render('office-records'), 220);
+        listError = '';
+        render('office-records');
+        refs.businessPageContent.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
       }
       return;
     }
@@ -1316,7 +1320,7 @@ if (officeAddRowButton && refs.businessPageContent.contains(officeAddRowButton))
       if (table && tbody) {
         const columnCount = table.querySelectorAll('[data-office-table-column]').length;
         if (!columnCount) {
-          notifyAction('请先添加列，再添加明细行', 'warn', 'office-table-column-required');
+          showError('请先添加列，再添加明细行。', '[data-office-add-column]');
           return;
         }
         const row = document.createElement('tr');
@@ -1355,21 +1359,23 @@ if (officeRemoveRowButton && refs.businessPageContent.contains(officeRemoveRowBu
       syncOfficeDetailTableControls(table);
       return;
     }
-const detailsAi = event.target.closest('[data-office-details-ai]');
-if (detailsAi) {
-      const isAsh = officeDetailsKind === 'ash';
-      const ashRecord = isAsh ? ashRecords.find((item) => item.id === officeDetailsId) : undefined;
-      const officeRecord = !isAsh ? officeRecords.find((item) => item.id === officeDetailsId) : undefined;
-      officeDetailsId = '';
-      render('office-records');
-      if (ashRecord) {
-        const prompt = `请分析灰份检测记录「${ashRecord.name || ashRecord.id}」（批号：${ashRecord.batch || '未填'}，日期：${ashRecord.date || '未填'}），核查各坩埚灰份含量波动情况，并关联查询同型号/批次的物性记录。`;
-        void openAiAnalysisWithPrompt(prompt);
-      } else if (officeRecord) {
-        const label = getOfficeRecordLabel(officeRecord.type);
-        const prompt = `请查询并分析${label}「${officeRecord.project || officeRecord.id}」（日期：${officeRecord.date || '未填'}${officeRecord.target ? `，目标：${officeRecord.target}` : ''}），汇总各配方/送样明细与客户认可状态，并提出后续跟进建议。`;
-        void openAiAnalysisWithPrompt(prompt);
+    const detailsAi = event.target.closest('[data-office-details-ai], [data-record-ai]');
+    if (detailsAi) {
+      const kind = (detailsAi.dataset.recordAi || officeDetailsKind) === 'ash' ? 'ash' : 'office';
+      if (syncErrors.has(kind === 'ash' ? ASH_RECORD_STORAGE_KEY : OFFICE_RECORD_STORAGE_KEY)) {
+        App.notify?.warn?.('有记录尚未同步，请先重试同步再分析，避免读取旧数据。');
+        return;
       }
+      const id = detailsAi.dataset.recordId || officeDetailsId;
+      const record = (kind === 'ash' ? ashRecords : officeRecords).find(item => item.id === id);
+      if (!record) return;
+      const title = ('name' in record ? [record.name, record.batch, record.date] : [record.project, record.date]).filter(Boolean).join(' · ');
+      if (officeDetailsId) {
+        officeDetailsId = '';
+        render('office-records');
+      }
+      const source = 'type' in record && record.type === 'coloring' ? 'coloring' : kind;
+      void analyzeRecords({ kind: source, items: [{ id, title, updatedAt: record.updatedAt }] });
       return;
     }
 const detailsOrientation = event.target.closest('[data-office-details-orientation]') as HTMLButtonElement | null;
@@ -1398,8 +1404,9 @@ if (detailsCard && !event.target.closest('[data-office-edit], [data-office-delet
     }
 const officeNewButton = event.target.closest('[data-office-new]');
 if (officeNewButton && refs.businessPageContent.contains(officeNewButton)) {
+      editorOpener = { attribute: 'data-office-new', id: '' };
       officeRecordEditingId = '';
-      officeRecordDraftNote = `正在新建${getOfficeRecordLabel()}`;
+      editorConflict = false;
       officeRecordModalOpen = true;
       render('office-records');
       refs.businessPageContent?.querySelector('[data-office-field="project"]')?.focus({ preventScroll: true });
@@ -1408,9 +1415,10 @@ if (officeNewButton && refs.businessPageContent.contains(officeNewButton)) {
 const officeEditButton = event.target.closest('[data-office-edit]');
 if (officeEditButton && refs.businessPageContent.contains(officeEditButton)) {
       officeRecordEditingId = officeEditButton.getAttribute('data-office-edit') || '';
+      editorOpener = { attribute: 'data-office-edit', id: officeRecordEditingId };
       const record = officeRecords[getOfficeRecordIndex(officeRecordEditingId)];
       if (record?.type && officeRecordTypes[record.type]) officeRecordActiveType = record.type;
-      officeRecordDraftNote = `正在编辑${getOfficeRecordLabel(record?.type)} ${officeRecordEditingId}`;
+      editorConflict = false;
       officeRecordModalOpen = true;
       render('office-records');
       refs.businessPageContent?.querySelector('[data-office-field="project"]')?.focus({ preventScroll: true });
@@ -1430,28 +1438,20 @@ if (officeToggleRowApprovalButton && refs.businessPageContent.contains(officeTog
       if (typeof nextApproved !== 'boolean') return;
       officeToggleRowApprovalButton.classList.toggle('is-approved', nextApproved);
       officeToggleRowApprovalButton.textContent = nextApproved ? '已认可' : '待确认';
-      const record = officeRecords[getOfficeRecordIndex(recordId)];
-      const approvalBadge = officeToggleRowApprovalButton.closest('.biz-office-record-card')?.querySelector('.biz-office-approval-badge');
-      if (record && approvalBadge) {
-        const approvedCount = record.customerApprovedRows?.length || 0;
-        approvalBadge.textContent = `已认可 ${approvedCount}/${getOfficeTableFilledRows(record).length}`;
-        approvalBadge.classList.toggle('is-approved', approvedCount > 0);
-        approvalBadge.classList.toggle('is-pending', approvedCount === 0);
-      }
+      officeToggleRowApprovalButton.setAttribute('aria-pressed', String(nextApproved));
       return;
     }
 const officeSaveButton = event.target.closest('[data-office-save]');
 if (officeSaveButton && refs.businessPageContent.contains(officeSaveButton)) {
-      const saved = saveOfficeRecord();
-      officeRecordModalOpen = !saved;
-      if (saved) officeRecordEditingId = '';
+      if (!saveOfficeRecord()) return;
+      officeRecordModalOpen = false;
+      officeRecordEditingId = '';
       render('office-records');
       return;
     }
 const officeCloseButton = event.target.closest('[data-office-close], [data-office-cancel]');
 if (officeCloseButton && refs.businessPageContent.contains(officeCloseButton)) {
       officeRecordEditingId = '';
-      officeRecordDraftNote = '已取消办事记录编辑';
       officeRecordModalOpen = false;
       render('office-records');
       return;
@@ -1525,8 +1525,9 @@ if (ashRemoveRowButton && refs.businessPageContent.contains(ashRemoveRowButton) 
     }
 const ashNewButton = event.target.closest('[data-ash-new]');
 if (ashNewButton && refs.businessPageContent.contains(ashNewButton)) {
+      editorOpener = { attribute: 'data-ash-new', id: '' };
       ashRecordEditingId = '';
-      ashRecordDraftNote = '正在新建灰份记录';
+      editorConflict = false;
       ashRecordModalOpen = true;
       render('office-records');
       refs.businessPageContent?.querySelector('[data-ash-field="name"]')?.focus();
@@ -1535,7 +1536,8 @@ if (ashNewButton && refs.businessPageContent.contains(ashNewButton)) {
 const ashEditButton = event.target.closest('[data-ash-edit]');
 if (ashEditButton && refs.businessPageContent.contains(ashEditButton)) {
       ashRecordEditingId = ashEditButton.getAttribute('data-ash-edit') || '';
-      ashRecordDraftNote = `正在编辑灰份记录 ${ashRecordEditingId}`;
+      editorOpener = { attribute: 'data-ash-edit', id: ashRecordEditingId };
+      editorConflict = false;
       ashRecordModalOpen = true;
       render('office-records');
       refs.businessPageContent?.querySelector('[data-ash-field="name"]')?.focus();
@@ -1549,16 +1551,15 @@ if (ashDeleteButton && refs.businessPageContent.contains(ashDeleteButton)) {
     }
 const ashSaveButton = event.target.closest('[data-ash-save]');
 if (ashSaveButton && refs.businessPageContent.contains(ashSaveButton)) {
-      const saved = saveAshRecord();
-      ashRecordModalOpen = !saved;
-      if (saved) ashRecordEditingId = '';
+      if (!saveAshRecord()) return;
+      ashRecordModalOpen = false;
+      ashRecordEditingId = '';
       render('office-records');
       return;
     }
 const ashCloseButton = event.target.closest('[data-ash-close], [data-ash-cancel]');
 if (ashCloseButton && refs.businessPageContent.contains(ashCloseButton)) {
       ashRecordEditingId = '';
-      ashRecordDraftNote = '已取消灰份记录编辑';
       ashRecordModalOpen = false;
       render('office-records');
       return;
@@ -1574,6 +1575,23 @@ if (ashModal && event.target === ashModal) {
 
 const handleOfficeKeydown = (event) => {
 if (!(event.target instanceof Element)) return;
+if (event.isComposing || event.keyCode === 229) return;
+if (event.target.hasAttribute('data-office-type') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const buttons = [...refs.businessPageContent.querySelectorAll('[data-office-type]')];
+      const direction = event.key === 'ArrowLeft' ? -1 : 1;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (buttons.indexOf(event.target) + direction + buttons.length) % buttons.length;
+      buttons[next].click();
+      return;
+    }
+if (event.key === 'Tab' && (officeRecordModalOpen || ashRecordModalOpen)) {
+      const controls = [...refs.businessPageContent.querySelectorAll('.biz-office-modal :is(button, input, select):not(:disabled)')];
+      const [first] = controls;
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus(); }
+    }
 if (officeDetailsId) {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -1612,6 +1630,18 @@ const initOffice = () => {
     if (!target) return;
     eventController = new AbortController();
     const options = { signal: eventController.signal };
+    window.matchMedia('(max-width: 500px)').addEventListener('change', (event) => {
+      const input = target.querySelector('.biz-office-search input');
+      if (input) input.placeholder = event.matches ? '搜索记录' : input.title;
+    }, options);
+    window.addEventListener('gjh:cloud-sync-error', handleSyncResult, options);
+    window.addEventListener('gjh:cloud-sync-success', handleSyncResult, options);
+    window.addEventListener('storage', (event) => {
+      if (event.storageArea && event.storageArea !== localStorage) return;
+      if (event.key === OFFICE_RECORD_STORAGE_KEY || event.key === ASH_RECORD_STORAGE_KEY) {
+        refreshFromLocalStorage([event.key]);
+      }
+    }, options);
     officeSortCleanup = bindOfficeTableSort(target, syncOfficeDetailTableControls);
     target.addEventListener('click', handleOfficeClick, options);
     target.addEventListener('keydown', handleOfficeKeydown, options);
@@ -1623,5 +1653,6 @@ const initOffice = () => {
 App.officeRecords = { init: initOffice, render, refreshFromLocalStorage, cleanup: () => {
     eventController?.abort();eventController = undefined;officeSortCleanup?.();officeSortCleanup = undefined;clearSearchTimer();
     officeRecordModalOpen = false; ashRecordModalOpen = false;officeDetailsId = '';
+    syncErrors.clear(); retrying.clear(); listError = ''; editorOpener = undefined;
   }};
 })();

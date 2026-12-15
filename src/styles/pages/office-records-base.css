@@ -304,37 +304,6 @@
         gap:10px;
       }
     }
-    @keyframes formulaMaterialSelectIn{
-      from{
-        background:var(--surface);
-        box-shadow:none;
-      }
-      to{
-        background:color-mix(in srgb, var(--success) 7%, var(--surface));
-        box-shadow:none;
-      }
-    }
-    @keyframes formulaMaterialBadgeIn{
-      from{
-        opacity:0;
-        transform:scale(.88);
-      }
-      to{
-        opacity:1;
-        transform:scale(1);
-      }
-    }
-    @keyframes biz-production-spin{
-      to{transform:rotate(360deg)}
-    }
-    @keyframes biz-production-action-pulse{
-      0%{opacity:.72;transform:scale(.82)}
-      100%{opacity:0;transform:scale(1.28)}
-    }
-    @keyframes biz-pipeline-pulse-anim{
-      0%, 100%{box-shadow:none}
-      50%{box-shadow:none}
-    }
 
     .biz-office-page{
       height:100%;
@@ -387,25 +356,6 @@
       border:1px solid var(--border);
       border-radius:8px;
       background:var(--surface-2);
-    }
-    .biz-office-tabs::before{
-      content:'';
-      position:absolute;
-      inset:3px auto 3px 3px;
-      z-index:0;
-      width:calc((100% - 14px) / 3);
-      border-radius:6px;
-      background:var(--surface);
-      box-shadow:none;
-      transform:translateX(0);
-      transition:transform .22s cubic-bezier(.22,.8,.3,1);
-      pointer-events:none;
-    }
-    .biz-office-tabs[data-office-active-type="coloring"]::before{
-      transform:translateX(calc(100% + 4px));
-    }
-    .biz-office-tabs[data-office-active-type="ash"]::before{
-      transform:translateX(calc(200% + 8px));
     }
     .biz-office-tabs button{
       position:relative;
@@ -516,53 +466,6 @@
       justify-content:space-between;
       gap:12px;
     }
-    .biz-office-record-title{
-      min-width:0;
-      display:flex;
-      flex-direction:column;
-      align-items:flex-start;
-      gap:5px;
-    }
-    .biz-office-record-title strong{
-      min-width:0;
-      overflow:hidden;
-      text-overflow:ellipsis;
-      white-space:nowrap;
-      color:var(--text);
-      font-size:14px;
-      line-height:20px;
-      font-weight:650;
-    }
-    .biz-office-record-meta{
-      display:flex;
-      align-items:center;
-      flex-wrap:wrap;
-      gap:10px;
-    }
-    .biz-office-record-meta span{
-      min-height:20px;
-      display:inline-flex;
-      align-items:center;
-      justify-content:center;
-      color:var(--text-3);
-      font-size:12px;
-      line-height:20px;
-      font-weight:500;
-    }
-    .biz-office-record-meta .biz-office-approval-badge{
-      padding:0 7px;
-      border:1px solid var(--border);
-      border-radius:999px;
-      background:var(--surface-2);
-      color:var(--text-3);
-      font-size:11px;
-      font-weight:600;
-    }
-    .biz-office-record-meta .biz-office-approval-badge.is-approved{
-      border-color:#86efac;
-      background:#f0fdf4;
-      color:#15803d;
-    }
     .biz-office-record-actions{
       flex:0 0 auto;
       display:flex;
@@ -595,30 +498,31 @@
       color:var(--danger);
       background:#fef2f2;
     }
-    .biz-office-empty-list{
-      min-height:240px;
-      display:grid;
-      place-items:center;
-      align-content:center;
-      gap:8px;
-      border:1px dashed var(--border);
-      border-radius:8px;
-      background:var(--surface);
-      color:var(--text-3);
+    .biz-office-empty-list {
       text-align:center;
     }
-    .biz-office-empty-list i{
+    .biz-office-empty-list .biz-office-art {
+      width:clamp(154px,22vh,208px);
+      max-width:100%;
+      flex:none;
       color:var(--accent);
-      font-size:28px;
+      margin-bottom:6px;
     }
-    .biz-office-empty-list strong{
-      color:var(--text);
-      font-size:15px;
-      font-weight:650;
+    .biz-office-empty-list .ui-button {
+      display:inline-flex;
+      align-items:center;
+      gap:6px;
+      margin-top:12px;
+      padding-inline:18px;
+      border-radius:8px;
+      min-height:42px;
+      color:var(--accent);
+      border:1px solid var(--accent);
+      background:var(--surface);
     }
-    .biz-office-empty-list span{
-      font-size:13px;
-      font-weight:500;
+    .biz-office-empty-list .ui-button:hover { background:var(--accent-soft); }
+    @media (max-height:520px) {
+      .biz-office-empty-list .biz-office-art { width:108px; margin-bottom:0; }
     }
     .biz-office-table-summary{
       width:100%;
@@ -678,10 +582,10 @@
       font-weight:600;
       cursor:pointer;
     }
-    .biz-office-row-approval.is-approved{
-      border-color:#86efac;
-      background:#f0fdf4;
-      color:#15803d;
+    .biz-office-row-approval.is-approved {
+      border-color:color-mix(in srgb,var(--success) 34%,var(--border));
+      background:color-mix(in srgb,var(--success) 10%,var(--surface));
+      color:var(--success);
     }
     .biz-office-table-summary em{
       display:block;
@@ -1083,13 +987,6 @@
       .biz-office-record-top{
         gap:8px;
       }
-      .biz-office-record-title{
-        flex:1 1 auto;
-        gap:8px;
-      }
-      .biz-office-record-title strong{
-        font-size:14px;
-      }
       .biz-office-record-actions{
         justify-content:flex-end;
       }
@@ -1166,6 +1063,150 @@
 .biz-office-dialog,
 .biz-office-modal{ border-radius:var(--shape-lg); }
 .biz-office-detail-head{ border-bottom:var(--hairline); }
+
+/* In-page feedback stays visible even when global toast notifications are off. */
+.biz-office-page :is([data-office-error], [data-office-sync]) {
+  color:var(--danger);
+  font-size:13px;
+  line-height:1.55;
+  min-width:0;
+}
+.biz-office-table-panel > [data-office-error],
+.biz-office-page [data-office-sync] {
+  background:color-mix(in srgb,var(--danger) 7%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--danger) 32%,var(--border));
+  display:flex;
+  flex:none;
+  gap:12px;
+  margin-top:12px;
+  padding:10px 14px;
+  align-items:center;
+  justify-content:space-between;
+  border-radius:10px;
+}
+.biz-office-page [data-office-retry] { flex:none; }
+.biz-office-details-body :is([data-office-error], [data-office-sync]) { margin:0 0 10px; }
+.biz-office-modal-actions [data-office-error] { margin-right:auto; }
+.biz-office-view-switch {
+  display:flex;
+  gap:2px;
+  flex:none;
+  border-radius:8px;
+  padding:3px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+}
+.biz-office-view-switch button {
+  cursor:pointer;
+  padding:0;
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  font-size:17px;
+  border-radius:6px;
+  border:none;
+  color:var(--muted);
+  background:transparent;
+}
+.biz-office-view-switch button[aria-pressed="true"] {
+  color:var(--accent);
+  background:var(--accent-soft);
+}
+.biz-office-view-switch button:hover { color:var(--accent); }
+.biz-office-page .biz-office-code {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  max-width:calc(100% - 70px);
+  font:500 12px/1.5 Consolas, monospace;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.biz-office-page .biz-office-code i {
+  display:grid;
+  flex:none;
+  place-items:center;
+  width:26px;
+  height:26px;
+  border-radius:7px;
+  font-size:16px;
+  color:var(--accent);
+  background:var(--accent-soft);
+}
+.shell .biz-office-page .biz-office-record-list.is-compact {
+  grid-template-columns:minmax(0,1fr);
+  gap:6px;
+}
+.shell .biz-office-page .is-compact .biz-office-record-card {
+  border-radius:9px;
+}
+.shell .biz-office-page .is-compact .biz-office-record-top {
+  align-items:center;
+  padding:10px 14px;
+}
+.shell .biz-office-page .is-compact .biz-office-record-actions { position:static; }
+.shell .biz-office-page .is-compact :is(.biz-office-card-preview, .biz-office-card-hint) { display:none; }
+.shell .biz-office-page .is-compact .biz-office-card-open strong { font-size:14px; }
+.shell .biz-office-page .is-compact .biz-office-code { max-width:100%; }
+.shell .biz-office-page .is-compact .biz-office-card-foot {
+  border:none;
+  background:transparent;
+  padding:0 14px 10px;
+}
+@media(min-width:840px) {
+  .shell .biz-office-page .is-compact .biz-office-record-card { flex-direction:row; }
+  .shell .biz-office-page .is-compact .biz-office-card-open {
+    display:grid;
+    grid-template-columns:minmax(118px, .8fr) minmax(120px,1.2fr) minmax(96px,1fr);
+    align-items:center;
+    gap:14px;
+  }
+  .shell .biz-office-page .is-compact .biz-office-card-foot {
+    padding:10px 14px;
+    min-width:162px;
+    justify-content:end;
+    border-left:1px solid var(--border);
+  }
+}
+@media(max-width:839px) {
+  .shell .biz-office-page .is-compact .biz-office-card-open { gap:4px; }
+  .shell .biz-office-page .is-compact .biz-office-code { display:none; }
+}
+@media(max-width:720px) {
+  .shell .biz-office-page .biz-office-search input { font-size:16px; }
+  .shell .biz-office-page .biz-office-record-actions button {
+    flex-basis:36px;
+    width:36px;
+    height:36px;
+    font-size:16px;
+  }
+  .shell .biz-office-page .biz-office-code { max-width:calc(100% - 80px); }
+  .shell .biz-office-page .biz-office-modal .biz-office-editor {
+    grid-template-rows:auto minmax(145px,1fr) auto;
+  }
+  .shell .biz-office-page .biz-office-modal .biz-office-modal-actions button {
+    min-height:42px;
+  }
+  .shell .biz-office-page .biz-office-details-head {
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  .shell .biz-office-page .biz-office-details-actions { flex-wrap:wrap; }
+  .shell .biz-office-page .biz-office-details-head button { padding-inline:9px; min-height:38px; }
+}
+@media(max-width:480px) {
+  .shell .biz-office-page .biz-office-table-actions.biz-formula-table-actions { gap:8px; }
+  .shell .biz-office-page .biz-office-modal .biz-office-modal-actions [data-office-error] { flex-basis:100%; }
+  .shell .biz-office-page .biz-office-search input::placeholder { font-size:13px; }
+  .shell .biz-office-page .biz-office-pagination .biz-formula-pagination-actions { gap:8px; }
+}
+@media(max-width:360px) {
+  .shell .biz-office-page .biz-office-tabs button { font-size:12px; }
+  .shell .biz-office-page .biz-office-tab-count { padding-inline:2px; }
+  .shell .biz-office-page .biz-office-table-actions > .biz-formula-new-btn { min-width:42px; padding:0; }
+  .shell .biz-office-page .biz-formula-new-btn span { display:none; }
+}
 @media (max-width:980px){
   .biz-office-table-panel{ box-shadow:none; }
 }

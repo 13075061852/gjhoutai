@@ -1,12 +1,11 @@
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
-import { Attention, ArrowRight, Brain, ChartHistogram, Flask, Key, Lock, PreviewClose, PreviewOpen, Shield, User } from '@icon-park/svg';
+import { Attention, ArrowRight, Key, Lock, PreviewClose, PreviewOpen, Shield, User } from '@icon-park/svg';
 import { LegacyShell } from './pages/LegacyShell';
 import { Button } from './components/ui/Button';
 import { mountAccountMenu } from './components/auth/mountAccountMenu';
 import { authClient, type AppUser } from './services/auth';
 import { hydrateCloudBackedLocalStorage } from './services/cloud-sync';
 import { mountIconParkAdapter } from './utils/iconParkAdapter';
-import './styles/pages/auth-home.css';
 
 const ASSET_BASE_URL = String(import.meta.env.BASE_URL || '/');
 const asset = (name: string): string => `${ASSET_BASE_URL}${name}`;
@@ -20,12 +19,6 @@ type AuthIconRenderer = (props: {
 
 type AuthUserState = AppUser | null | undefined;
 
-const AUTH_HIGHLIGHTS: ReadonlyArray<{ icon: AuthIconRenderer; title: string; note: string }> = [
-  { icon: ChartHistogram, title: '物性分析', note: '批次检索、指标对比与报告导出' },
-  { icon: Flask, title: '图谱与报告', note: 'DSC / TGA 图谱管理与检测报告归档' },
-  { icon: Brain, title: 'Gjun AI 助手', note: '数据问答与联网检索，结论可追溯' },
-];
-
 function AuthIcon({ icon, size = 20, strokeWidth = 4, className }: { icon: AuthIconRenderer; size?: number; strokeWidth?: number; className?: string }) {
   const markup = String(icon({ theme: 'outline', size: String(size), strokeWidth })).replace(/^<\?xml[^>]*\?>/, '');
   return (
@@ -37,46 +30,27 @@ function AuthIcon({ icon, size = 20, strokeWidth = 4, className }: { icon: AuthI
   );
 }
 
-function AuthBrandPanel({ headline, description, visual = false }: { headline: ReactNode; description: string; visual?: boolean }) {
+function AuthBrandPanel({ headline, description }: { headline: ReactNode; description: string }) {
   return (
     <section className="auth-brand">
+      <img
+        className="auth-material"
+        src={asset('images/polymer-wave.webp')}
+        alt=""
+        width="1254" height="1254"
+      />
       <div className="auth-brand__content">
         <div className="auth-brand__logo">
-          <img src={asset('logo.webp')} alt="广俊塑料科技" />
+          <img src={asset('logo.webp')} width="40" height="48" alt="" />
           <span className="auth-brand__names">
             <strong>广俊塑料科技</strong>
             <em>GJUN POLYMER</em>
           </span>
         </div>
         <div className="auth-brand__copy">
-          <span className="auth-brand__kicker">从材料数据，到可靠决策</span>
           <h1>{headline}</h1>
           <p>{description}</p>
         </div>
-        {visual ? (
-          <figure className="auth-material">
-            <img src={asset('images/polymer-lab-hero.webp')} alt="实验室中的半透明聚合物粒子与玻璃器皿" width="1400" height="933" fetchPriority="high" />
-            <figcaption>
-              <span>材料的每一种可能，都有数据可循。</span>
-              <span>POLYMER MATERIALS</span>
-            </figcaption>
-          </figure>
-        ) : null}
-        <ul className="auth-brand__features">
-          {AUTH_HIGHLIGHTS.map((item) => (
-            <li key={item.title}>
-              <AuthIcon icon={item.icon} size={22} />
-              <div>
-                <strong>{item.title}</strong>
-                <span>{item.note}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="auth-brand__foot">
-          <AuthIcon icon={Shield} size={16} />
-          <span>仅限授权成员访问 · 数据留存于公司服务器</span>
-        </p>
       </div>
     </section>
   );
@@ -84,6 +58,8 @@ function AuthBrandPanel({ headline, description, visual = false }: { headline: R
 
 function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => void }) {
   const [username, setUsername] = useState('');
+  const [showHelp, setShowHelp] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -108,16 +84,14 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
   return (
     <main className="auth-shell auth-shell--login">
       <AuthBrandPanel
-        visual
         headline={<>塑料粒子<br />测试分析平台</>}
-        description="连接物性、图谱与 AI，让每一份材料数据成为决策依据。"
+        description="物性分析　/　图谱比对　/　报告管理"
       />
       <section className="auth-panel">
         <div className="auth-card">
           <header className="auth-card__head">
-            <span className="auth-home-welcome">欢迎回来</span>
             <h2>登录工作台</h2>
-            <p>使用管理员分配的工作账号登录</p>
+            <p>欢迎回来，请使用工作账号登录</p>
           </header>
           <form
             className="auth-form"
@@ -145,7 +119,15 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
               </span>
             </div>
             <div className="auth-field">
-              <label className="auth-field__label" htmlFor="auth-password">密码</label>
+              <div className="auth-field__heading">
+                <label className="auth-field__label" htmlFor="auth-password">密码</label>
+                <button type="button" className="auth-help-trigger" aria-controls="password-help" aria-expanded={showHelp} onClick={() => setShowHelp(!showHelp)}>
+                  忘记密码？
+                </button>
+              </div>
+              <p className="auth-help" id="password-help" hidden={!showHelp}>
+                请联系系统管理员重置密码。使用初始密码登录后，按提示设置新密码。
+              </p>
               <span className="auth-field__control">
                 <AuthIcon icon={Lock} className="auth-field__leading" />
                 <input
@@ -153,6 +135,9 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
                   name="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                  onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                  onBlur={() => setCapsLock(false)}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="请输入密码"
@@ -169,6 +154,7 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
                 </button>
               </span>
             </div>
+            {capsLock && <span className="auth-caps-lock" role="status">大写锁定已开启</span>}
             {error ? (
               <div className="auth-alert" role="alert">
                 <AuthIcon icon={Attention} size={18} />
@@ -184,10 +170,9 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AppUser) => 
               )}
             </Button>
           </form>
-          <p className="auth-card__note">首次登录需修改初始密码；忘记密码请联系系统管理员。</p>
           <div className="auth-home-security">
             <AuthIcon icon={Shield} size={16} />
-            <span>内部工作平台 · 仅限授权成员访问</span>
+            <span>仅限广俊授权成员访问</span>
           </div>
         </div>
       </section>
@@ -221,7 +206,7 @@ function PasswordResetScreen({ user, onComplete }: { user: AppUser; onComplete: 
     <main className="auth-shell">
       <AuthBrandPanel
         headline={<>先完成一次<br />安全设置</>}
-        description="首次登录需要重新设置密码。设置完成后即可进入物性分析、图谱库与 AI 工作台。"
+        description="设置新密码后即可进入工作台。"
       />
       <section className="auth-panel">
         <div className="auth-card">
@@ -230,7 +215,14 @@ function PasswordResetScreen({ user, onComplete }: { user: AppUser; onComplete: 
             <h2>请先修改初始密码</h2>
             <p>新密码需为 10–128 位，设置后可用于日常登录</p>
           </header>
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form
+            className="auth-form"
+            onSubmit={handleSubmit}
+            aria-busy={submitting}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+            }}
+          >
             <div className="auth-field">
               <label className="auth-field__label" htmlFor="auth-current-password">当前密码</label>
               <span className="auth-field__control">
@@ -370,7 +362,7 @@ function App() {
   useEffect(() => {
     if (!user || user.mustChangePassword || startupError) return;
     let cleanup: (() => void) | undefined;
-    let cleanupTopActionsPlacement: (() => void) | undefined;
+    let cleanupAccountMenu: (() => void) | undefined;
     const events = new AbortController();
     let disposed = false;
     const cleanupIcons = mountIconParkAdapter();
@@ -405,7 +397,7 @@ function App() {
       });
       if (accountMenu) {
         accountAvatarRendererRef.current = accountMenu.renderAvatar;
-        cleanupTopActionsPlacement = accountMenu.cleanup;
+        cleanupAccountMenu = accountMenu.cleanup;
       }
       if (disposed) {
         cleanup?.();
@@ -419,7 +411,7 @@ function App() {
       events.abort();
       if (window.GJHApp) delete window.GJHApp.currentUser;
       accountAvatarRendererRef.current = null;
-      cleanupTopActionsPlacement?.();
+      cleanupAccountMenu?.();
       cleanupIcons();
       cleanup?.();
       void import('./legacy/bootstrap').then(({ teardownLegacyApp }) => teardownLegacyApp());
@@ -441,7 +433,7 @@ function App() {
     <main className="auth-shell">
       <AuthBrandPanel
         headline={<>塑料粒子<br />测试分析平台</>}
-        description="正在与服务器确认登录状态。完成后将自动进入业务工作台。"
+        description="物性分析　/　图谱比对　/　报告管理"
       />
       <section className="auth-panel">
         <div className="auth-card auth-card--status">

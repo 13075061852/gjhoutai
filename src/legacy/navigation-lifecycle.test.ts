@@ -3,7 +3,7 @@ import navigationSource from './shell/navigation.ts?raw';
 import officeSource from './features/office-records/index.ts?raw';
 import themeSettingsSource from './features/theme-settings.ts?raw';
 import assistantStyles from '../styles/pages/config.css?inline';
-import propertyAnalysisSource from './features/property-analysis.ts?raw';
+import { legacyMarkup } from './legacyMarkup';
 
 describe('navigation lifecycle', () => {
   it('allows navigation to bind again after the shell is remounted', () => {
@@ -37,7 +37,10 @@ describe('navigation lifecycle', () => {
     expect(themeSettingsSource).toContain('refreshRefs();');
   });
 
-  it('finds the property action group independently of the current menu host', () => {
-    expect(propertyAnalysisSource).toContain("document.querySelector('[data-page-section=\"property-analysis\"] .analysis-action-group')");
+  it('ships one complete property toolbar with the shell before feature loading', () => {
+    expect(legacyMarkup.match(/id="analysisMobileActionMenu"/g)).toHaveLength(1);
+    const menu = legacyMarkup.match(/id="analysisMobileActionMenu"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+    expect(menu?.match(/<button\b/g)).toHaveLength(6);
+    expect(legacyMarkup).not.toContain('analysis-status-row');
   });
 });

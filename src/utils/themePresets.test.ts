@@ -17,10 +17,11 @@ afterEach(() => {
 
 describe('coordinated global themes', () => {
   it('preserves existing theme IDs with unique sidebar palettes and complete tokens', () => {
-    expect(THEME_PRESETS).toHaveLength(13);
-    expect(new Set(THEME_PRESETS.map((p) => p.vars['--sidebar-bg'])).size).toBe(13);
+    expect(THEME_PRESETS).toHaveLength(14);
+    expect(new Set(THEME_PRESETS.map((p) => p.vars['--sidebar-bg'])).size).toBe(THEME_PRESETS.length);
     for (const theme of THEME_PRESETS) expect(Object.keys(theme.vars)).toEqual(THEME_VAR_NAMES);
-    expect(getThemePreset('unknown').id).toBe('workspace');
+    expect(getThemePreset('unknown').id).toBe('cobalt');
+    expect(getThemePreset('workspace').vars['--accent']).toBe('#176d70');
   });
 
   it.each(THEME_PRESETS.map((p) => [p.id, p] as const))('%s has readable navigation, text and primary actions', (_id, theme) => {

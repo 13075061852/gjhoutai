@@ -36,7 +36,7 @@ describe('property analysis mobile layout', () => {
     expect(tablet).toContain('grid-template-columns: minmax(0, 1fr) auto;');
     expect(tablet).toContain('.analysis-filter-bottom { display: contents;');
     expect(tablet).toContain('.analysis-search-lg { grid-column: 1; grid-row: 1;');
-    expect(tablet).toContain('.analysis-status-row { display: flex; grid-column: 2; grid-row: 1; position: relative;');
+    expect(tablet).toContain('.analysis-action-group { grid-column: 2; grid-row: 1; position: relative;');
     expect(tablet).toContain('.analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2;');
   });
 
@@ -55,9 +55,11 @@ describe('property analysis mobile layout', () => {
 
   it('compacts the filter card and removes the internal divider', () => {
     expect(toolbar).toContain('.analysis-filter-bottom { display: contents; border: 0; padding: 0; }');
-    expect(toolbar).toContain('.analysis-action-group { display: none; }');
+    expect(toolbar).not.toContain('.analysis-action-group { display: none; }');
+    expect(toolbar).toContain('.analysis-action-menu { display: none; position: absolute;');
+    expect(toolbar).toContain('.analysis-action-menu.is-open { display: grid; grid-template-columns: minmax(0, 1fr); }');
     expect(toolbar).toContain('.analysis-filter-card > input[hidden] { display: none; }');
-    expect(toolbar).toContain('.analysis-status-row { display: flex; grid-column: 2; grid-row: 1;');
+    expect(toolbar).toContain('.analysis-action-group { grid-column: 2; grid-row: 1;');
     expect(toolbar).toContain('.analysis-sheet-tabs { grid-column: 1 / -1; grid-row: 2;');
   });
   it('keeps action menu text readable in hovered, selected and disabled states', () => {

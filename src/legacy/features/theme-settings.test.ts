@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { THEME_PRESETS } from '../../utils/themePresets';
+import { DEFAULT_THEME_ID, THEME_PRESETS } from '../../utils/themePresets';
+import { legacyMarkup } from '../legacyMarkup';
 import { applyInitialThemeState } from '../../utils/themeBootstrap';
 
 beforeEach(async () => {
   vi.resetModules(); localStorage.clear();
-  document.body.innerHTML = '<div id="themePresetGrid"></div><div id="fontPresetGrid"></div><button id="themeResetBtn">恢复默认</button>';
+  document.body.innerHTML = legacyMarkup;
   window.GJHApp = {} as NonNullable<typeof window.GJHApp>;
   await import('./theme-settings');
   window.GJHApp.themeSettings.init();
@@ -19,7 +20,7 @@ const choose = (id: string) => document.querySelector<HTMLButtonElement>(`[data-
 
 describe('live global palette selection', () => {
   it('previews and applies every coordinated preset, including sidebar state', () => {
-    expect(document.querySelectorAll('.theme-preview-nav')).toHaveLength(13);
+    expect(document.querySelectorAll('.theme-preview-nav')).toHaveLength(THEME_PRESETS.length);
     for (const theme of THEME_PRESETS) {
       choose(theme.id).click();
       expect(localStorage.getItem('gjh-theme-id-v1')).toBe(theme.id);
@@ -30,8 +31,10 @@ describe('live global palette selection', () => {
     }
   });
 
-  it('restores the same palette after refresh and preserves focus when rebuilding cards', () => {
+  it('restores the same palette after refresh and preserves focus without rebuilding cards', () => {
+    const original = choose('rosewood');
     choose('rosewood').focus(); choose('rosewood').click();
+    expect(choose('rosewood')).toBe(original);
     expect((document.activeElement as HTMLElement).dataset.themePreset).toBe('rosewood');
     const sidebar = document.documentElement.style.getPropertyValue('--sidebar-bg');
     document.documentElement.removeAttribute('style');
@@ -45,8 +48,27 @@ describe('live global palette selection', () => {
     choose('midnight').click(); choose('green').click();
     expect(document.documentElement.style.getPropertyValue('--app-font-family')).toBe(family);
     document.getElementById('themeResetBtn')!.click();
-    expect(document.documentElement.dataset.colorTheme).toBe('workspace');
+    expect(document.documentElement.dataset.colorTheme).toBe(DEFAULT_THEME_ID);
     expect(document.documentElement.dataset.fontPreset).toBe('system');
+  });
+
+  it('filters light, dark and font choices without changing the active palette', () => {
+    const filter = (mode: string) => document.querySelector<HTMLButtonElement>(`[data-appearance="${mode}"]`)!;
+    const visible = () => [...document.querySelectorAll<HTMLElement>('[data-theme-preset]')].filter(card => !card.hidden);
+    filter('dark').click();
+    expect(visible().map(card => card.dataset.themePreset)).toEqual(THEME_PRESETS.filter(p => p.mode === 'dark').map(p => p.id));
+    expect(filter('dark').getAttribute('aria-pressed')).toBe('true');
+    choose('midnight').click();
+    expect(document.getElementById('appearanceCurrent')!.textContent).toContain('午夜蓝');
+    filter('light').click();
+    expect(visible().every(card => card.dataset.mode === 'light')).toBe(true);
+    filter('font').click();
+    expect(document.documentElement.dataset.colorTheme).toBe('midnight');
+    expect(document.querySelector<HTMLElement>('.font-settings-panel')!.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>('.theme-settings-panel')!.hidden).toBe(true);
+    document.getElementById('themeResetBtn')!.click();
+    expect(filter('all').getAttribute('aria-pressed')).toBe('true');
+    expect(visible()).toHaveLength(THEME_PRESETS.length);
   });
 
   it('does not accumulate click handlers during reinitialization', () => {

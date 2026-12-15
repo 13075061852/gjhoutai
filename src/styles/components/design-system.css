@@ -4,7 +4,7 @@ button, input, select, textarea {
   font-family: var(--app-font-family);
 }
 
-body :is(.page-section, .dialog-card, .auth-card) :is(input, select, textarea) {
+body :is(.page-section, .dialog-card) :is(input, select, textarea) {
   font-family: var(--app-font-family);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
@@ -64,10 +64,10 @@ body .custom-select-option.is-active::after { flex-shrink: 0; }
 body .custom-select-option:disabled { opacity: .5; cursor: not-allowed; }
 body .custom-select-trigger:disabled { opacity: .56; cursor: not-allowed; box-shadow: none; }
 
-body :is(.ui-search-box-input, .confirm-dialog-message, .system-notify-message) {
+body :is(.ui-search-box-input, .confirm-dialog-message) {
   font-weight: var(--font-weight-regular);
 }
-body :is(.confirm-dialog-title, .system-notify-title) { font-weight: var(--font-weight-semibold); }
+body .confirm-dialog-title { font-weight: var(--font-weight-semibold); }
 body .confirm-dialog-title { font-size: var(--font-size-lg); }
 body .confirm-dialog-actions { gap: var(--space-2); }
 body .ui-search-box { height: var(--control-height-md); min-height: var(--control-height-md); gap: var(--space-2); }

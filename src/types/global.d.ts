@@ -151,7 +151,6 @@ declare global {
     animations?: LegacyAnimationApi;
     officeRecords?: LegacyLifecycleModule;
     config?: LegacyLifecycleModule;
-    dialogConsentAnimation?: LegacyLifecycleModule;
     confirmDialog?: Record<string, any>;
     inspectionReports?: LegacyLifecycleModule;
     navigation?: LegacyLifecycleModule;

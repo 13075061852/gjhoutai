@@ -22,7 +22,7 @@
     "check": "npm run check:lockfile && npm run check:ui && npm run check:scope && npm run typecheck:worker && npm test && npm run test:server-performance && npm run test:ai-spectrum && npm run build",
     "test": "vitest run",
     "test:server-performance": "node --test server/lib/performance.node-test.mjs",
-    "test:ai-spectrum": "node --test server/ai/spectrum-tools.node-test.mjs server/ai/data.node-test.mjs server/ai/prompt.node-test.mjs",
+    "test:ai-spectrum": "node --test server/ai/spectrum-tools.node-test.mjs server/ai/data.node-test.mjs server/ai/prompt.node-test.mjs server/ai/materials.node-test.mjs",
     "check-icons": "node scripts/check-icon-mappings.mjs",
     "check:ui": "node scripts/check-ui-consistency.mjs",
     "check:scope": "node scripts/check-current-scope.mjs",

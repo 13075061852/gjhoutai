@@ -3,7 +3,7 @@
 > 当前源码范围以 [current-project-scope.md](current-project-scope.md) 和 [ai-project-permissions.md](ai-project-permissions.md) 为准。下文历史 CRUD 上线记录不是当前实施指南：AI 业务写入已撤销，本地进一步删除了 business-actions/write-tools 实现与旧接口；相关历史命令和发布清单不能再使用。数据库迁移历史保留，不删除业务数据。
 
 新「AI 分析」页使用**服务端 pi 内核**：模型密钥、系统提示、数据取数、工具执行在服务器完成，
-浏览器负责「发问题 → 订阅事件流 → 渲染」。旧 Gjun AI 入口、常驻面板、启动代码、聊天模块与专属样式已删除，只保留一个「AI 分析」入口；独立图谱/识别功能不属于聊天助手。
+浏览器负责发送问题、订阅事件流和渲染。物性、图谱、检测报告和办事记录页的快捷入口共用一个「AI 分析」对话区。场景、数据来源、读取限制与发布步骤见[塑料材料技术顾问](materials-ai.md)。
 
 - 线上入口：`https://www.kingpolymer.com/gjhoutai/api/ai/*`
 - 服务：`gjhoutai-ai.service`（Node 22 + `@earendil-works/pi-coding-agent`，监听 `127.0.0.1:8790`）
@@ -36,7 +36,7 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 | --- | --- | --- |
 | GET | `/api/ai/health` | 健康检查（含模型就绪状态、活跃运行数），无需登录 |
 | POST | `/api/ai/search` | 共用搜索适配接口，body `{ query, urls? }`，执行同一 pi-web-search 工具，必须登录 |
-| POST | `/api/ai/runs` | 发起分析，body `{ prompt, threadId?, attachments?: [{ id }] }`，返回 `{ run: { id, ... } }` |
+| POST | `/api/ai/runs` | 发起分析，body `{ prompt, threadId?, modelId?, webSearch?, attachments?: [{ id }], materialContext?: { kind, items, fields? } }`，返回 `{ run: { id, ... } }` |
 | POST | `/api/ai/uploads` | 上传单个附件（原始 body + `x-file-name` 头），返回 `{ attachment: { id, name, type, size, kind, url } }`，必须登录 |
 | GET | `/api/ai/uploads/:id` | 回读自己上传的附件（图片预览/文件下载），按用户归属校验 |
 | GET | `/api/ai/files/:id` | 下载自己生成的持久文件；强制 attachment、私有缓存策略、sandbox 和 nosniff |
@@ -50,7 +50,7 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 - 上传：前端把文件 POST 到 `/api/ai/uploads`（原始 body，`x-file-name` 用 `encodeURIComponent`，该 location 需 `client_max_body_size 10m`）。只接受 ≤ 8 MB/个、≤ 4 个/次，存到 `AI_UPLOAD_DIR`（默认 `<AI_AGENT_DIR>/uploads`，必须位于 systemd `ReadWritePaths` 内），进程内记录归属并按 TTL 清理。
 - 图片（png/jpeg/webp/gif/bmp/avif）→ 读成 pi `ImageContent` 交给模型视觉输入。**前提**：`models.json` 里该模型声明 `input: ["text","image"]`（由 `AI_MODEL_INPUT` 生成，默认 `text,image`）；不声明时内核会把图片换成“图片已省略”，模型只能看到占位文本。
 - 文本类（txt/csv/tsv/json/md/log/xml…）→ 服务端读出内容（≤ 60k 字符）拼进提问，提示词要求直接使用，不得声称“读不到附件”。
-- 其它二进制（xlsx/pdf/docx…）→ 只传文件名与大小，要求如实说明无法解析，并引导到页面打开或转 CSV。
+- PDF、XLSX、DOCX 由独立工作线程提取文字。PDF 记录实际页码，Excel 记录表名与单元格，Word 记录段落与表格行。解析失败或格式未支持时仅提供文件信息。当前模型仍会收到用户发送的可读内容。
 - 输出侧：`create_output_file` 真正生成 txt/md/csv/json/html/svg/docx/xlsx/pptx/pdf；模型只提供文字/结构化数据，服务端用文档库编码，不接受伪造二进制。默认表格 xlsx、报告 docx、演示 pptx；分析正文先结论，再依据、异常/限制与建议。指定格式生成失败时如实反馈，不以其他扩展名冒充。
 - 生成文件独立存于 `<AI_AGENT_DIR>/files/<userId>/`，不改业务数据库；元数据和内容均落盘，服务重启后可访问。单文件最多 8 MB、输入最多 1 MB、每轮最多 8 个；个人最多 500 个 / 200 MB。与对话分别持久保存，删除会话不自动删除文件；空间满后需管理员按账号清理，不影响业务附件。
 - 文件 UI：上传附件、回答内真实文件链接及结构化生成文件统一为文件卡片，分别提供“预览”“下载”。生成文件通过 SSE `artifact` 独立传输并保存进云端历史；正文重复引用同一地址时只展示一次。图片保留原有放大/下载查看器。
@@ -92,14 +92,25 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 | `data_overview` | 物性/打版表更新时间、行数、字段、分表清单，识别记录与检测报告数量，图谱库概览（总数/类型/分类/标签/日期范围） |
 | `query_property_rows` | 按型号/批号/关键字查询物性打版主表 |
 | `query_sheet_rows` | 查询指定分表（测试板、PBT阻燃、无卤、尼龙、原料、竞品…），支持 merged/raw |
-| `list_inspection_reports` | 检测报告元信息列表 |
+| `list_inspection_reports` | 检测报告元信息列表，支持按编号定位及全库关键字查询 |
+| `read_inspection_report` | 按报告编号与起始页提取 PDF 文字层，返回实际页码、空白页和截断标记 |
+| `analyze_material_properties` | 按完整型号、批次或分表核对原始物性、平行样、范围和可比性 |
+| `calculate_polymer_metrics` | 复算同条件统计、灰分、配比及投料量、DSC 结晶度和 CIELAB 色差 |
 | `list_spectrum_records` | 「图谱分析」图谱库元信息：编号/标题/登记类型（FTIR・TGA・DSC）/分类/日期/标签/备注/是否有图；类型未做图像核验 |
 | `read_spectrum_image` | 按查询返回的精确id读取真实谱图图片，作为 pi ImageContent 送入当前模型；分析坐标轴而非盲信登记类型 |
+| `calculate_polymer_metrics` | 原始数值复核，支持统计、灰分、配方、色差、DSC 结晶度与条件含量、TGA 分段失重和有独立证据的碳酸钙折算 |
 | `list_office_records` | 「办事记录」送样/配色记录：项目、日期、类型、明细表列与数据行，可按类型/项目/日期区间/关键字过滤 |
 | `list_ash_records` | 「办事记录」灰份检测记录：客户/名称、日期、批号、每个坩埚的杯重/料重/残重/灰份含量 |
 | `query_report_ranges` | 物性分析页生成报告用的型号指标判定范围（型号 + 指标 + 上下限） |
 
 图谱库与「图谱分析」页面同一份数据：`app_state` 全局键 `gjh-spectrum-user-images-v2`（记录）+ `gjh-spectrum-edits-v2`（手工编辑覆盖）。`list_spectrum_records` 只返回元信息，明确 `registeredType` / `typeSource: stored_metadata` / `typeVerified: false` / `imageProvided: false`；图片URL让浏览器显示图片，不代表模型看过像素。未调用工具时不得断言平台没有某张谱图。
+
+### 从图谱库选择原图生成报告
+
+- 图谱页按点击顺序传入 `materialContext.kind = "spectrum"` 和 1–3 个唯一 id。主按钮等待模型就绪，确认视图、会话、资料和草稿均未改变且支持图像后发起一次分析。铅笔入口只设置草稿。默认问题及其样品分组变体会附带 `spectrumReport: true`，自写追问不启用自动补排。
+- 服务端通过登录会话读取原图，`selectionNumber` 对应勾选次序，`imageNumber` 对应实际发给模型的原图顺序。未读取项没有图片序号。相同 SHA-256 的重复图以 `duplicateOf` 标明首次出现的勾选序号。对话内只启用 `calculate_polymer_metrics` 与 `create_output_file`，不会调用图库检索替换已选图。下面的三类自动展示只适用于另行检索。
+- `spectrum-guide.mjs` 记录分样、取数、候选和报告要求，`spectrum-calculations.mjs` 复算 `tga_balance` 和 `dsc_fraction`。计算工具检查数值和必要条件，图谱判读及证据归属仍由识图模型完成。核对方法和限制见[图谱报告使用说明](materials-ai.md#从图谱生成材料组成与含量分析报告)。
+- 报告使用 `product-analysis` 模板的 `composition` 章节。默认任务中若模型正常结束、没有调用文件工具但最终回答带可识别的组分表及正文，`spectrum-report.mjs` 可使用同一账户的文件工具排版一次。无须再次调用模型。缺图沿用原始选图序号。缺少中文字体、文件过大或不完整的回答会保留文字结果，界面仅展示真实生成的文件。
 
 ### 三类图谱完整展示（程序规则，不交给模型自由挑选）
 
@@ -117,7 +128,7 @@ DeepSeek / apimart / 其他 OpenAI 兼容服务
 - TGA是质量（%、mg）随温度/时间变化，DTG是其失重速率；负峰/上下两图不代表DSC。DSC需热流（mW、W/g）依据；FTIR需波数及吸收/透过率依据；质量+热流可为TG-DSC联用，不能将DTG当热流。
 - 找某型号的TGA/DSC先按型号查询全登记类型，避免按错误登记过滤漏图；看不清/不支持图片/读取失败时必须标注“登记类型，尚未核验图像”。冲突时同时说明登记类型与图像依据，不自动改库，用户要求更正才准备确认卡片。
 - `runtime.mjs` 按会话模型实际 `input` 声明绑定 `supportsImages`，每轮重置图片读取预算；health附带 `model.input`。管理员仍须保证模型/端点确实支持该声明，不能靠把文本模型配置为text,image来获得视觉能力。此功能不改变现有模型、密钥或环境配置。
-- 本地回归：`npm run test:ai-spectrum`（也纳入 `npm run check`）。发布需要AI的新增 `spectrum-tools.mjs` 与 `tools.mjs` / `runtime.mjs` / `prompt.mjs`，及前端工具中文名称；**仅同步前端不会生效**。无需更新主服务/数据/依赖，重启AI前仍检查activeRuns=0；旧浏览器历史回答不会自动重写，发布后重新提问验证。
+- 本地回归使用 `npm run test:ai-spectrum` 和 `npm test --prefix server/ai`。同步完整的 AI 服务目录并按锁文件更新依赖，重启前检查 `activeRuns=0`。历史回答不会自动改写，请用新提问验证关联资料。
 
 设计约束：
 

@@ -9,10 +9,13 @@ export function mountSpectrumToolbarActions(toolbar: HTMLElement): () => void {
   button.type = 'button';
   button.className = 'spectrum-toolbar-menu-toggle';
   button.setAttribute('aria-controls', actions.id);
+  const prefix = document.createElement('span');
+  button.append(prefix, '操作');
   const setOpen = (open: boolean) => {
     row.classList.toggle('is-actions-expanded', open);
     button.setAttribute('aria-expanded', String(open));
-    button.textContent = open ? '收起操作' : '更多操作';
+    prefix.textContent = open ? '收起' : '更多';
+    button.setAttribute('aria-label', open ? '收起操作' : '更多操作');
   };
   setOpen(false);
   actions.before(button);

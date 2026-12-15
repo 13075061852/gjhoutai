@@ -10,6 +10,24 @@
       overflow:hidden;
     }
     .spectrum-page > .bottom-space{display:none}
+    .app .shell .spectrum-page.is-empty-library :is(.spectrum-toolbar, .spectrum-filter-panel, .spectrum-detail-panel, .spectrum-gallery-controls, #spectrumGalleryCount),
+    .app .shell .spectrum-page .spectrum-workbench.has-no-matches .spectrum-detail-panel{ display:none; }
+    .app .shell .spectrum-page.is-empty-library .spectrum-workbench{
+      grid-template-columns:minmax(0,1fr);
+      grid-template-rows:minmax(0,1fr);
+      gap:0;
+    }
+    .app .shell .spectrum-page.is-empty-library .spectrum-workbench .spectrum-gallery-panel{
+      grid-column:1 / -1;
+      grid-row:1;
+      margin-right:0;
+    }
+    @media (min-width:1201px){
+      .app .shell .spectrum-page:not(.is-empty-library) .spectrum-workbench.has-no-matches .spectrum-gallery-panel{
+        grid-column:2 / -1;
+        margin-right:0;
+      }
+    }
     .spectrum-toolbar{
       flex:0 0 auto;
       display:flex;
@@ -432,19 +450,41 @@
       background:transparent;
       color:var(--text);
       font:inherit;
-      font-size:12px;
-      font-weight:600;
+      font-size:13px;
+      font-weight:400;
     }
     .spectrum-category-search input::placeholder{
       color:var(--muted-2);
     }
     .spectrum-gallery-title-row{
       display:flex;
-      align-items:baseline;
+      align-items:center;
       gap:12px;
       min-width:0;
       flex-wrap:wrap;
     }
+    .spectrum-gallery-name{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      color:var(--text);
+      font-size:15px;
+      font-weight:600;
+      white-space:nowrap;
+    }
+    .spectrum-gallery-name i{color:var(--accent);font-size:18px}
+    .spectrum-category-empty{
+      text-align:center;
+      color:var(--muted);
+      font-size:13px;
+    }
+    .app .shell .spectrum-page .spectrum-search input{font-size:14px;font-weight:400}
+    .app .shell .spectrum-page .spectrum-search:focus-within{
+      border-color:var(--accent);
+      background:var(--surface);
+      box-shadow:0 0 0 3px var(--control-ring);
+    }
+    .app .shell .spectrum-page .spectrum-gallery-controls .spectrum-selected-actions:not(:has(button:not([hidden]))) { display:none; }
     .spectrum-gallery-controls{
       display:flex;
       align-items:center;
@@ -590,9 +630,10 @@
     }
     .spectrum-muted{
       margin-top:0;
-      color:#8190a5;
-      font-size:12px;
-      font-weight:700;
+      color:var(--muted);
+      font-size:13px;
+      font-weight:400;
+      font-variant-numeric:tabular-nums;
       white-space:nowrap;
     }
     .spectrum-link-btn{
@@ -714,8 +755,16 @@
       color:var(--accent);
     }
     .spectrum-filter-btn.is-active .spectrum-filter-counts strong{
-      background:var(--accent);
-      color:#fff;
+      background:var(--on-accent);
+      color:var(--accent);
+    }
+    .app .shell .spectrum-page .spectrum-filter-btn.is-active .spectrum-filter-counts em{color:inherit}
+    .app .shell .spectrum-page .spectrum-filter-list{gap:6px}
+    .app .shell .spectrum-page .spectrum-filter-btn:not(.is-active){border-color:transparent}
+    .app .shell .spectrum-page .spectrum-filter-btn:hover:not(.is-active){
+      transform:none;
+      background:var(--surface-2);
+      color:var(--accent);
     }
     .spectrum-selected-block{
       flex:0 0 auto;
@@ -1064,11 +1113,13 @@
       flex-direction:column;
       align-items:center;
       justify-content:center;
-      gap:12px;
-      padding:28px 24px;
+      gap:10px;
+      padding:18px 0;
       color:var(--muted);
       text-align:center;
     }
+    .app .shell .spectrum-gallery .spectrum-empty-title{font-size:18px;font-weight:600}
+    .app .shell .spectrum-gallery .spectrum-empty-text{font-size:14px;font-weight:400;text-wrap:balance}
     .spectrum-empty-state-compact{
       width:auto;
       min-height:100%;
@@ -1156,6 +1207,24 @@
     .spectrum-card.is-selected .spectrum-card-body{
       background:var(--accent-soft);
     }
+    .app .shell .spectrum-page .spectrum-gallery.is-grid .spectrum-card { border-radius:var(--ui-radius-md); }
+    .spectrum-gallery.is-grid .spectrum-card.is-selected::after{
+      content:"✓";
+      position:absolute;
+      right:8px;
+      top:8px;
+      width:22px;
+      height:22px;
+      display:grid;
+      place-items:center;
+      border-radius:50%;
+      background:var(--accent);
+      color:var(--on-accent);
+      font-weight:700;
+      z-index:3;
+      pointer-events:none;
+    }
+    .app .shell .spectrum-page .spectrum-gallery.is-grid .spectrum-card-title { font-size:14px; font-weight:600; }
     .spectrum-card-image{
       position:relative;
       width:100%;
@@ -1440,8 +1509,8 @@
     }
     [data-spectrum-type="FTIR"] .spectrum-type-badge,
     .spectrum-type-badge[data-spectrum-type="FTIR"]{
-      background:#ecfdf5;
-      color:#047857;
+      background:color-mix(in srgb, var(--warn) 12%, var(--surface));
+      color:var(--warn);
     }
     .spectrum-card-tags,
     .spectrum-detail-tags{

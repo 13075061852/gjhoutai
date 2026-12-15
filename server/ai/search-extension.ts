@@ -3,6 +3,11 @@ import webSearchExtension from 'pi-web-search';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
 export default function builtinSearch(pi: ExtensionAPI) {
+  // The SDK normally adds its workspace path to every system prompt. The
+  // material advisor has no filesystem tools and needs no host identifiers.
+  pi.on('before_agent_start', (event) => {
+    event.systemPromptOptions.cwd = '';
+  });
   webSearchExtension({
     ...pi,
     registerTool(tool) {

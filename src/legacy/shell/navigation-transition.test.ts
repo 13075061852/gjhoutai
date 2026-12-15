@@ -61,6 +61,19 @@ afterEach(() => {
 });
 
 describe('desktop sidebar', () => {
+  it('shares updated history without switching away from the current tab', async () => {
+    app.refs.groupToggles = [];
+    await app.navigation.init();
+    localStorage.setItem('sidebar-active-page', 'spectrum-analysis');
+    localStorage.setItem('sidebar-recent-pages', JSON.stringify(['spectrum-analysis', 'property-analysis']));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'sidebar-active-page', newValue: 'spectrum-analysis' }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'sidebar-recent-pages' }));
+    await flush();
+    expect(section('property-analysis').classList.contains('active')).toBe(true);
+    expect(document.querySelector('.top-visited-item.is-active')?.textContent).toBe('物性分析');
+    expect(document.getElementById('workspaceBreadcrumb')?.textContent).toBe('物性分析');
+  });
+
   it('toggles immediately in both directions without changing the fading label', async () => {
     vi.stubGlobal('innerWidth', 1192);
     app.refs.shell.insertAdjacentHTML('afterbegin', workspaceSidebarMarkup);

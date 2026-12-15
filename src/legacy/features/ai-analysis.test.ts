@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { legacyMarkup } from '../legacyMarkup';
 
-const api = vi.hoisted(() => ({ start: vi.fn(), getRun: vi.fn(), stream: vi.fn(), abort: vi.fn(), health: vi.fn(), upload: vi.fn(), history: vi.fn(), saveHistory: vi.fn(), submitProjectAction: vi.fn(), resolveAssetUrl: (url: string) => url, toolLabel: (name: string) => name === 'web_search' ? '联网搜索' : '读取数据概况' }));
+const api = vi.hoisted(() => ({ start: vi.fn(), getRun: vi.fn(), stream: vi.fn(), abort: vi.fn(), health: vi.fn(), upload: vi.fn(), history: vi.fn(), saveHistory: vi.fn(), submitProjectAction: vi.fn(), spectrumOriginalUrl: (id: string) => '/api/blob/spectrum/' + id + '?format=original', resolveAssetUrl: (url: string) => url, toolLabel: (name: string) => name === 'web_search' ? '联网搜索' : '读取数据概况' }));
 vi.mock('../../services/ai-analysis', () => ({ aiAnalysis: api }));
 const businessActions = vi.hoisted(() => ({ submit: vi.fn(), refresh: vi.fn() }));
 vi.mock('../../services/business-actions', () => ({ submitBusinessAction: businessActions.submit }));
@@ -36,7 +36,7 @@ beforeEach(async () => {
   api.start.mockResolvedValue({ id: 'run1' });
   api.abort.mockResolvedValue(true);
   api.upload.mockImplementation(async (file: File) => ({ id: `up-${file.name}`, name: file.name, type: file.type, size: file.size, kind: file.type.startsWith('image/') ? 'image' : 'binary', url: `/gjhoutai/api/ai/uploads/up-${file.name}` }));
-  api.health.mockResolvedValue({ model: { ready: true, modelId: 'server-model' } });
+  api.health.mockResolvedValue({ capabilities: { materialContext: 1 }, model: { ready: true, modelId: 'server-model' } });
   businessActions.refresh.mockResolvedValue(undefined);
   api.stream.mockImplementation(async (_id, onEvent) => {
     onEvent({ type: 'tool_start', name: 'web_search', seq: 1, at: 1 });
@@ -444,6 +444,7 @@ describe('single rewritten AI workspace', () => {
   });
 
   it('offers real-page starter questions and a built-in report template without sending a paid request', () => {
+    document.querySelector<HTMLButtonElement>('[data-guide-section="2"]')!.click();
     const samples = document.querySelectorAll<HTMLButtonElement>('.ai-analysis-sample');
     expect(samples).toHaveLength(5);
     expect(samples[0].textContent).toContain('查物性记录');
@@ -463,9 +464,22 @@ describe('single rewritten AI workspace', () => {
     expect((element('aiAnalysisInput') as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('keeps handwritten text when swapping starter templates', () => {
+    document.querySelector<HTMLButtonElement>('[data-guide-section="2"]')!.click();
+    const samples = document.querySelectorAll<HTMLButtonElement>('.ai-analysis-sample');
+    app.aiAnalysis.draftPrompt('仅查看 6 月数据');
+    samples[0].click();
+    samples[1].click();
+    expect((element('aiAnalysisInput') as HTMLTextAreaElement).value).toBe('仅查看 6 月数据\n' + samples[1].dataset.sample);
+    expect(api.start).not.toHaveBeenCalled();
+  });
+
   it('opens a focused history dialog and restores a saved conversation on every device', async () => {
+    expect(element('aiAnalysisTitle').textContent).toBe('Gjun AI');
     await app.aiAnalysis.run('历史问题');
+    expect(element('aiAnalysisTitle').textContent).toBe('历史问题');
     element('aiAnalysisNewBtn').click();
+    expect(element('aiAnalysisTitle').textContent).toBe('Gjun AI');
     element('aiAnalysisHistoryBtn').click();
     await flush();
     const dialog = element('aiAnalysisHistory') as HTMLDialogElement;
@@ -475,6 +489,7 @@ describe('single rewritten AI workspace', () => {
     expect(dialog.open).toBe(false);
     expect(element('aiAnalysisHistoryBtn').getAttribute('aria-expanded')).toBe('false');
     expect(element('aiAnalysisThread').textContent).toContain('历史问题');
+    expect(element('aiAnalysisTitle').textContent).toBe('历史问题');
     expect(element('aiAnalysisThread').textContent).toContain('服务端回答');
   });
 
@@ -861,5 +876,230 @@ describe('single rewritten AI workspace', () => {
     renameInput.value = '已归档红外报告';
     document.querySelector('[data-rename-form]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(element('aiAnalysisSessions').textContent).toContain('已归档红外报告');
+  });
+});
+
+describe('塑料材料顾问与业务入口', () => {
+  const property = { kind: 'property', items: [
+    { sheet: 'PA', index: 0, model: 'PA6-30', batch: 'A1' },
+    { sheet: 'PBT', index: 3, model: 'PBT-15', batch: 'B7' },
+  ], fields: ['熔指'] };
+  const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
+  const input = () => element('aiAnalysisInput') as HTMLTextAreaElement;
+  const open = async () => {
+    const { analyzeRecords } = await import('../../utils/aiEntry');
+    await analyzeRecords(property as any);
+  };
+
+  it('模板提供工况输入，保留手写需求并等待确认发送', async () => {
+    expect(element('aiAnalysisSamples').textContent).toContain('选材与替代');
+    app.aiAnalysis.draftPrompt('先给出中文结论');
+    button('[data-guide-index="1"]').click();
+    const dialog = element('aiGuideDialog') as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('注塑缺陷诊断');
+    dialog.querySelectorAll('textarea')[0].value = 'PA6 增强，壁厚 2 mm';
+    dialog.querySelectorAll('textarea')[1].value = '浇口附近银丝';
+    button('#aiGuideDialog [type="submit"]').click();
+    expect(dialog.open).toBe(false);
+    expect(input().value).toMatch(/^先给出中文结论\n/);
+    expect(input().value).toContain('浇口附近银丝');
+    expect(input().value).not.toContain('当前条件　');
+    expect(api.start).not.toHaveBeenCalled();
+    button('[data-guide-section="1"]').click();
+    expect(element('aiAnalysisSamples').textContent).toContain('DSC 结晶度');
+    expect(button('[data-guide-section="1"]').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('打开新来源时不夹带输入中的草稿与附件，切换目标不删除补充要求，移除后恢复开关', async () => {
+    app.aiAnalysis.draftPrompt('未发送的个人草稿');
+    app.aiAnalysis.attach([new File(['x'], '先前的附件.txt')]);
+    await open();
+    expect(api.start).not.toHaveBeenCalled();
+    expect(input().value).not.toContain('个人草稿');
+    expect(element('aiAnalysisAttachments').hidden).toBe(true);
+    expect(element('aiMaterialSource').textContent).toContain('PBT-15 / B7');
+    expect(element('aiMaterialSource').textContent).toContain('熔指');
+    expect(button('#aiAnalysisWebSearchToggle').disabled).toBe(true);
+    expect(button('#aiAnalysisWebSearchToggle').getAttribute('aria-pressed')).toBe('false');
+    input().value += '\n请重点关注 A1';
+    button('[data-source-goal="1"]').click();
+    expect(input().value).toContain('相同完整型号');
+    expect(input().value).toContain('请重点关注 A1');
+    await open();
+    expect(input().value).toContain('请重点关注 A1');
+    button('[data-source-remove]').click();
+    expect(input().value).toBe('请重点关注 A1');
+    expect(button('#aiAnalysisWebSearchToggle').disabled).toBe(false);
+    expect(button('#aiAnalysisWebSearchToggle').getAttribute('aria-pressed')).toBe('true');
+    element('aiAnalysisHistoryBtn').click();
+    await flush();
+    expect(element('aiAnalysisSessions').textContent).toContain('本页草稿');
+    button('[data-session]').click();
+    expect(input().value).toBe('未发送的个人草稿');
+    expect(element('aiAnalysisAttachments').textContent).toContain('先前的附件.txt');
+    expect(JSON.stringify(localStorage)).not.toContain('未发送的个人草稿');
+  });
+
+  it('关联发送、重试、追问、云端恢复都使用原始定位，未选择来源的新分析不受影响', async () => {
+    await open();
+    api.start.mockRejectedValueOnce(new Error('读取失败'));
+    button('#aiAnalysisSendBtn').click();
+    await flush();
+    expect(api.start.mock.calls[0][1]).toMatchObject({ materialContext: property, webSearch: false, attachments: [] });
+    api.stream.mockImplementationOnce(async (_id, emit) => {
+      emit({ type: 'tool_start', toolCallId: 'e', name: 'analyze_material_properties', args: { selected: 2 }, seq: 1 });
+      emit({ type: 'tool_end', toolCallId: 'e', name: 'analyze_material_properties', result: '已核对 2 条原始物性记录', seq: 2 });
+      emit({ type: 'text', delta: '当前有两条记录，测试条件不完整时请先补充负荷并安排同条件复测。', seq: 3 });
+      emit(done);
+    });
+    button('[data-retry]').click();
+    await flush();
+    expect(api.start.mock.calls[1][1].materialContext).toEqual(property);
+    expect(document.querySelector('.material-evidence')?.textContent).toContain('已核对 2 条');
+    expect(element('aiAnalysisThread').textContent).toContain('规格复核');
+    expect(document.querySelectorAll('.ai-analysis-turn.is-user')).toHaveLength(1);
+    app.aiAnalysis.cleanup();
+    await app.aiAnalysis.init();
+    await flush();
+    expect(element('aiSourceStrip').hidden).toBe(false);
+    expect(button('#aiAnalysisWebSearchToggle').disabled).toBe(true);
+    app.aiAnalysis.draftPrompt('继续核对');
+    button('#aiAnalysisSendBtn').click();
+    await flush();
+    expect(api.start.mock.calls[2][1].materialContext).toEqual(property);
+    button('#aiAnalysisNewBtn').click();
+    await app.aiAnalysis.run('普通提问');
+    expect(api.start.mock.calls[3][1]).not.toHaveProperty('materialContext');
+    expect(api.start.mock.calls[3][1]).not.toHaveProperty('webSearch');
+  });
+
+  it('正在生成回复时保留原会话，把新的资料存作可切换草稿', async () => {
+    let finish!: () => void;
+    api.stream.mockImplementationOnce(async (_id, emit) => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      emit(done);
+    });
+    const task = app.aiAnalysis.run('原始任务');
+    await flush();
+    await open();
+    expect(button('#aiPendingSource').hidden).toBe(false);
+    expect(button('#aiPendingSource').disabled).toBe(true);
+    expect(element('aiAnalysisThread').textContent).toContain('原始任务');
+    finish();
+    await task;
+    button('#aiPendingSource').click();
+    expect(button('#aiPendingSource').hidden).toBe(true);
+    expect(element('aiSourceStrip').textContent).toContain('物性分析');
+    expect(api.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('服务版本未提供关联读取时不发送无依据的提问，更新服务后可原地重试', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValueOnce({ model: { ready: true } });
+    await app.aiAnalysis.init();
+    await open();
+    const text = input().value;
+    expect(element('aiAnalysisModelWarning').textContent).toContain('版本');
+    expect(button('#aiAnalysisSendBtn').disabled).toBe(true);
+    element('aiAnalysisForm').dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    expect(api.start).not.toHaveBeenCalled();
+    button('[data-source-recheck]').click();
+    await flush();
+    expect(button('#aiAnalysisSendBtn').disabled).toBe(false);
+    expect(input().value).toBe(text);
+  });
+
+  it('从图谱入口直接发起一次成分报告，保留原先的附件草稿，已选图顺序不变', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValue({ capabilities: { materialContext: 1 }, model: { ready: true, input: ['text','image'], modelId: 'vision' } });
+    await app.aiAnalysis.init();
+    document.querySelector('.ai-analysis-page')!.classList.add('active');
+    app.aiAnalysis.draftPrompt('原有草稿');
+    app.aiAnalysis.attach([new File(['原有附件'], '草稿.txt')]);
+    const { analyzeRecords } = await import('../../utils/aiEntry');
+    const items = ['b','c','a'].map(id => ({ id, title: id + ' DSC' }));
+    await analyzeRecords({ kind: 'spectrum', items }, { startSpectrumReport: true });
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(1);
+    expect(api.upload).not.toHaveBeenCalled();
+    const [question, options] = api.start.mock.calls[0];
+    expect(question).toContain('材料组成与含量分析报告');
+    expect(question).toContain('PDF');
+    expect(question).toContain('wt%');
+    expect(options).toMatchObject({ webSearch: false, attachments: [], materialContext: { kind: 'spectrum', items } });
+    expect(document.querySelector('.material-turn-source')?.textContent).toContain('选图 2　c DSC');
+    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.material-turn-figures a'));
+    expect(links.map(link => link.getAttribute('href'))).toEqual(['b','c','a'].map(id => '/api/blob/spectrum/' + id + '?format=original'));
+    links[1].click();
+    expect(document.querySelector('.ai-image-preview-title')?.textContent).toContain('选图 2　c DSC');
+    button('[data-preview-close]').click();
+    expect(input().value).toBe('');
+    expect(document.querySelector('[data-session]')?.parentElement?.parentElement?.textContent).toContain('原有草稿');
+  });
+
+  it('自定义图谱分析允许修改和撤销样品分组，保留额外条件且不自动发送', async () => {
+    const { analyzeRecords } = await import('../../utils/aiEntry');
+    await analyzeRecords({ kind: 'spectrum', items: [{ id: 'a' }, { id: 'b' }] });
+    input().value += '\n二升温 10 K/min';
+    const select = document.querySelector<HTMLSelectElement>('[data-sample-relation]')!;
+    const choose = (value: string) => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
+    choose('1');
+    expect(input().value).toContain('同一份样品');
+    button('[data-source-goal="1"]').click();
+    expect(input().value).toContain('复核各组分');
+    expect(select.value).toBe('1');
+    choose('2');
+    expect(input().value).not.toContain('同一份样品');
+    expect(input().value).toContain('来自不同样品');
+    choose('0');
+    expect(input().value).not.toContain('来自不同样品');
+    expect(input().value).toContain('二升温 10 K/min');
+    expect(api.start).not.toHaveBeenCalled();
+  });
+
+  it.each(['发送', '已编辑', '已离开', '服务不可用'])('等待模型检查时保护选图和草稿，场景 %s', async state => {
+    app.aiAnalysis.cleanup();
+    let ready!: (value: unknown) => void;
+    api.health.mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
+    await app.aiAnalysis.init();
+    const page = document.querySelector('.ai-analysis-page')!;
+    page.classList.add('active');
+    const { analyzeRecords } = await import('../../utils/aiEntry');
+    const start = analyzeRecords({ kind: 'spectrum', items: [{ id: 'a' }] }, { startSpectrumReport: true });
+    expect(api.start).not.toHaveBeenCalled();
+    if (state === '已编辑') input().value += '补充条件';
+    if (state === '已离开') page.classList.remove('active');
+    ready({ capabilities: { materialContext: 1 }, model: { ready: state !== '服务不可用', input: ['text','image'], modelId: 'vision' } });
+    await start;
+    await flush();
+    expect(api.start).toHaveBeenCalledTimes(state === '发送' ? 1 : 0);
+    if (state !== '发送') expect(input().value).toContain('材料组成与含量分析报告');
+  });
+
+  it('图谱需要识图模型，切换可用模型后才允许发送，超过上限不会跳页', async () => {
+    app.aiAnalysis.cleanup();
+    api.health.mockResolvedValue({ capabilities: { materialContext: 1 }, model: { ready: true, modelId: 'text', options: [
+      { id: 'text', name: '文本', input: ['text'] }, { id: 'vision', name: '识图', input: ['text', 'image'] },
+    ] } });
+    await app.aiAnalysis.init();
+    await flush();
+    app.notify = { warn: vi.fn() };
+    const { analyzeRecords } = await import('../../utils/aiEntry');
+    await analyzeRecords({ kind: 'spectrum', items: ['a','b','c','d'].map(id => ({ id })) });
+    expect(app.notify.warn).toHaveBeenCalledWith(expect.stringContaining('最多分析 3 张'));
+    expect(element('aiSourceStrip').hidden).toBe(true);
+    document.querySelector('.ai-analysis-page')!.classList.add('active');
+    await analyzeRecords({ kind: 'spectrum', items: [{ id: 'sample-1', title: '<img src=x>' }] }, { startSpectrumReport: true });
+    expect(api.start).not.toHaveBeenCalled();
+    expect(element('aiMaterialSource').querySelector('img')).toBeNull();
+    expect(button('#aiAnalysisSendBtn').disabled).toBe(true);
+    expect(element('aiAnalysisModelWarning').hidden).toBe(false);
+    const model = element('aiAnalysisModel') as HTMLSelectElement;
+    model.value = 'vision';
+    model.dispatchEvent(new Event('change'));
+    expect(button('#aiAnalysisSendBtn').disabled).toBe(false);
+    expect(element('aiAnalysisModelWarning').hidden).toBe(true);
   });
 });

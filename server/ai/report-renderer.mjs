@@ -5,6 +5,13 @@ const BLUE = '#315EAD', INK = '#172C48', MUTED = '#53657D', LINE = '#DCE4EE', PA
 const pdfText = value => String(value).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, run => '^'+[...run].map(char => ({'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁻':'-','⁺':'+'}[char])).join(''));
 export const reportFont = () => [process.env.AI_PDF_FONT_PATH,'C:/Windows/Fonts/simhei.ttf','/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc','/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'].find(file => file && existsSync(file));
 const fontFamily = font => font.endsWith('wqy-zenhei.ttc') ? 'WenQuanYiZenHei' : font.endsWith('NotoSansCJK-Regular.ttc') ? 'NotoSansCJKsc-Regular' : undefined;
+// A report can reorder methods or omit unreadable images. Keep the reference
+// used in the original selection even when the PDF has a different figure order.
+const figureCaption = (image, index) => {
+  const label = image.selectionNumber ? '选图 ' + image.selectionNumber : '图 ' + index;
+  const date = image.date ? '（' + image.date + '）' : '';
+  return label + '  ' + (image.title || image.id) + date + '　·　登记类型 ' + (image.registeredType || '未提供');
+};
 export async function renderProductPdf(report) {
   const { default: PDFDocument } = await import('pdfkit');
   const font = reportFont();
@@ -13,16 +20,17 @@ export async function renderProductPdf(report) {
   const result = new Promise((resolve,reject) => { const chunks=[]; doc.on('data',chunk=>chunks.push(chunk));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject); });
   const left=54, width=doc.page.width-108, bottom=()=>doc.page.height-66;
   const fontAt=(size=11,color=INK)=>doc.font(font,fontFamily(font)).fontSize(size).fillColor(color);
+  const composition = report.sections.some(section => section.kind === 'composition');
   const page=()=>{doc.addPage();doc.y=54;};
   const ensure=height=>{if(doc.y+height>bottom())page();};
-  const rule=()=>{doc.moveTo(left,doc.y).lineTo(left+width,doc.y).lineWidth(.6).strokeColor(LINE).stroke();doc.y+=14;};
+  const rule=()=>{doc.moveTo(left,doc.y).lineTo(left+width,doc.y).lineWidth(.6).strokeColor(LINE).stroke();doc.y+=composition?9:14;};
   const paragraph=(value,size=11,color=INK)=>{
     for(const part of pdfText(value).split('\n')) {
       fontAt(size,color);
       const height=doc.heightOfString(part || ' ',{width,lineGap:4});
       ensure(Math.min(height+8,100));
       // PDFKit flows long paragraphs naturally within the reserved footer area.
-      fontAt(size,color).text(part || ' ',left,doc.y,{width,lineGap:4,paragraphGap:4});doc.y+=6;
+      fontAt(size,color).text(part || ' ',left,doc.y,{width,lineGap:4,paragraphGap:composition?2:4});doc.y+=composition?3:6;
     }
   };
   const heading=(number,title)=>{
@@ -30,7 +38,7 @@ export async function renderProductPdf(report) {
     const y=doc.y;
     doc.rect(left,y,27,25).fill(BLUE);
     fontAt(10,'#FFFFFF').text(number,left+3,y+6,{width:21,align:'center',lineBreak:false});
-    fontAt(17).text(title,left+39,y+1,{width:width-39,lineGap:3});doc.y=Math.max(doc.y+12,y+39);rule();
+    fontAt(17).text(title,left+39,y+1,{width:width-39,lineGap:3});doc.y=composition?Math.max(doc.y+8,y+32):Math.max(doc.y+12,y+39);rule();
   };
   const take=(text,columnWidth,maxHeight,size)=>{
     if(!text)return '';
@@ -51,7 +59,7 @@ export async function renderProductPdf(report) {
       fontAt(size);
       const textOptions=sizes.map(size=>({width:size-16,lineGap:3,align:'center'}));
       const cellHeights=cells.map((cell,index)=>doc.heightOfString(cell || ' ',textOptions[index]));
-      const height=Math.max(24,Math.max(...cellHeights)+14);
+      const height=Math.max(24,Math.max(...cellHeights)+(composition?11:14));
       const y=doc.y;
       if(header)doc.rect(left,y,width,height).fill(BLUE);
       else doc.rect(left,y,width,height).fill(stripe++%2===0?PALE:'#FFFFFF');
@@ -79,41 +87,59 @@ export async function renderProductPdf(report) {
         pending=pending.map((cell,index)=>cell.slice(chunk[index].length));
       }
     }
-    doc.y+=16;
+    doc.y+=composition?10:16;
   };
   try {
     fontAt(9,BLUE).text('广俊塑料科技  /  AI 辅助分析',left,doc.y,{width});doc.y+=18;
     fontAt(28).text(report.title,left,doc.y,{width,lineGap:5});doc.y+=12;
     if(report.sampleName)paragraph(report.sampleName,12,MUTED);
-    paragraph(`生成日期：${report.generatedDate}   ·   产品分析参考模板`,9,MUTED);rule();
+    paragraph(`生成日期　${report.generatedDate}   ·   ${composition?'材料组成分析':'产品分析'}`,9,MUTED);rule();
     if(report.metadata.length)table(['样品与测试信息','已知内容'],report.metadata.map(item=>[item.label,item.value]));
     if(report.summary){fontAt(14,BLUE).text('结论摘要',left,doc.y,{width});doc.y+=10;paragraph(report.summary);rule();}
-    if(report.sections.length>=6){paragraph('分析内容',12,BLUE);paragraph(report.sections.map((section,index)=>`${String(index+1).padStart(2,'0')}  ${section.title}`).join('  /  '),9,MUTED);}
+    // Keep conclusions and sources with the text when a separate gallery follows.
+    const appendix = report.sections.at(-1)?.kind === 'spectra' ? report.sections.at(-1) : null;
+    const sectionNumber = (section,index) => String(index+(section === appendix ? 2 : 1)).padStart(2,'0');
+    const closing = number => {
+      if(composition)ensure(145);
+      heading(String(number).padStart(2,'0'),'判定边界与后续建议');
+      report.limitations.forEach((item,index)=>paragraph(`${index+1}. ${item}`,10,MUTED));
+      if(report.sources.length){ensure(composition?50:70);paragraph('数据与证据来源',12,BLUE);report.sources.forEach(item=>paragraph(item,9,MUTED));}
+    };
+    if(report.sections.length>=6){paragraph('分析内容',12,BLUE);paragraph(report.sections.map((section,index)=>`${sectionNumber(section,index)}  ${section.title}`).join('  /  '),9,MUTED);}
     let figureNumber=0;
     for(const [index,section] of report.sections.entries()){
-      doc.y+=10;
-      ensure(section.figures.length ? 370 : section.table ? 170 : section.findings.length ? 120 : 95);
-      heading(String(index+1).padStart(2,'0'),pdfText(section.title));
+      if(section === appendix)closing(index+1);
+      doc.y+=composition?5:10;
+      ensure(section.figures.length ? (composition?330:370) : section.table ? 170 : section.findings.length ? 120 : 95);
+      heading(sectionNumber(section,index),pdfText(section.title));
       if(section.description)paragraph(section.description,10,MUTED);
       for(const figure of section.figures){
         const image=doc.openImage(figure.data);
         const maxHeight=280,ratio=Math.min(width/image.width,maxHeight/image.height);
         const w=image.width*ratio,h=image.height*ratio;
-        ensure(h+60);
-        doc.image(figure.data,left+(width-w)/2,doc.y,{width:w,height:h});doc.y+=h+9;
-        paragraph(`图 ${++figureNumber}  ${figure.title}${figure.date?`（${figure.date}）`:''}；原登记类型：${figure.registeredType || '未提供'}，类型判断以正文图像依据为准。`,9,MUTED);
+        const caption=figureCaption(figure, ++figureNumber);
+        const captionHeight=fontAt(9).heightOfString(pdfText(caption),{width,lineGap:4});
+        ensure(h+captionHeight+22);
+        doc.image(figure.data,left+(width-w)/2,doc.y,{width:w,height:h});doc.y+=h+(composition?4:9);
+        paragraph(caption,9,MUTED);
       }
       if(section.table)table(section.table.columns,section.table.rows);
       for(const finding of section.findings){
+        if(composition && finding.label && finding.label.length <= 12 && !finding.text.includes('\n')) {
+          const label=pdfText(finding.label)+'　', text=pdfText(finding.text);
+          const options={width,lineGap:4};
+          ensure(Math.min(100,fontAt(11).heightOfString(label+text,options)+7));
+          fontAt(11,BLUE).text(label,left,doc.y,{...options,continued:true}).fillColor(INK).text(text,options);
+          doc.y+=6;
+          continue;
+        }
         ensure(55);
-        if(finding.label){fontAt(11,BLUE).text(finding.label,left,doc.y,{width});doc.y+=5;}
+        if(finding.label){fontAt(11,BLUE).text(finding.label,left,doc.y,{width});doc.y+=composition?3:5;}
         paragraph(finding.text);
       }
-      doc.y+=12;
+      doc.y+=composition?6:12;
     }
-    heading(String(report.sections.length+1).padStart(2,'0'),'判定边界与后续建议');
-    report.limitations.forEach((item,index)=>paragraph(`${index+1}. ${item}`,10,MUTED));
-    if(report.sources.length){ensure(70);paragraph('数据与证据来源',12,BLUE);report.sources.forEach(item=>paragraph(item,9,MUTED));}
+    if(!appendix)closing(report.sections.length+1);
     const range=doc.bufferedPageRange();
     for(let index=range.start;index<range.start+range.count;index++){
       doc.switchToPage(index);
@@ -152,7 +178,7 @@ export async function renderProductDocx(report) {
       if(section.description)children.push(p(section.description));
       for(const figure of section.figures){
         const image=measurer.openImage(figure.data),ratio=Math.min(640/image.width,340/image.height);
-        children.push(new Paragraph({children:[new ImageRun({type:figure.mimeType==='image/png'?'png':'jpg',data:figure.data,transformation:{width:Math.round(image.width*ratio),height:Math.round(image.height*ratio)}})]}),p(`图 ${++figureIndex}  ${figure.title}${figure.date?`（${figure.date}）`:''}；原登记类型：${figure.registeredType || '未提供'}`));
+        children.push(new Paragraph({children:[new ImageRun({type:figure.mimeType==='image/png'?'png':'jpg',data:figure.data,transformation:{width:Math.round(image.width*ratio),height:Math.round(image.height*ratio)}})]}),p(figureCaption(figure, ++figureIndex)));
       }
       if(section.table)children.push(table(section.table.columns,section.table.rows));
       for(const finding of section.findings){if(finding.label)children.push(new Paragraph({text:finding.label,heading:HeadingLevel.HEADING_2,keepNext:true}));children.push(p(finding.text));}

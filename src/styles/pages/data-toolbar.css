@@ -1,3 +1,33 @@
+/* Shared empty-library illustrations and actions across the three laboratory pages. */
+.app .shell .data-library-art {
+  width: clamp(154px, 22vh, 208px);
+  max-width: 100%;
+  flex: 0 0 auto;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.app .shell .data-library-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.app .shell .data-library-actions .analysis-toolbar-btn {
+  min-height: 42px;
+  margin: 0;
+  padding-inline: 18px;
+  gap: 7px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+}
+.app .shell .data-library-actions .analysis-toolbar-btn i { font-size: 17px; }
+@media (max-height: 520px) {
+  .app .shell .data-library-art { width: 118px; margin-bottom: 0; }
+}
+
 /* Spectrum header geometry. Property toolbar is owned by property-toolbar.css. */
 html .app .shell .spectrum-page .spectrum-toolbar-tags {
   border-top: 0;
@@ -27,7 +57,7 @@ html .app .shell .spectrum-page .spectrum-toolbar-tags > .spectrum-toolbar-label
     min-height: 42px;
     padding: 0 4px 0 14px;
     gap: 10px;
-    border-radius: 6px;
+    border-radius: var(--ui-radius-sm);
     box-sizing: border-box;
   }
   html .app .shell .spectrum-page .spectrum-toolbar-actions {
@@ -37,9 +67,9 @@ html .app .shell .spectrum-page .spectrum-toolbar-tags > .spectrum-toolbar-label
     height: 42px;
     min-height: 42px;
     padding: 0 14px;
-    border-radius: 6px;
+    border-radius: var(--ui-radius-sm);
     gap: 6px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     box-sizing: border-box;
   }
@@ -51,7 +81,7 @@ html .app .shell .spectrum-page .spectrum-toolbar-tags > .spectrum-toolbar-label
     min-height: 28px;
     padding: 0 10px;
     border-radius: 6px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     box-sizing: border-box;
   }

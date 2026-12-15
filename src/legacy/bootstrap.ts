@@ -11,7 +11,6 @@ import './core/animation-manager';
 import './components/custom-select';
 import './components/search-box';
 import './components/confirm-dialog';
-import './components/dialog-consent-animation';
 import './components/system-notify';
 
 let booted = false;
@@ -20,15 +19,6 @@ let bootVersion = 0;
 
 async function loadCoreLegacyFeatures(): Promise<void> {
   await import('./shell/navigation');
-}
-
-async function runLegacyInit(name: string, init?: () => void | Promise<void> | undefined): Promise<void> {
-  if (typeof init !== 'function') return;
-  try {
-    await init();
-  } catch (error) {
-    console.warn(`[legacy] Failed to initialize ${name}.`, error);
-  }
 }
 
 export async function bootLegacyApp(): Promise<(() => void) | undefined> {
@@ -40,11 +30,13 @@ export async function bootLegacyApp(): Promise<(() => void) | undefined> {
     refreshLegacyDomRefs();
     installCurrentPagePermissions();
     await loadCoreLegacyFeatures();
-    booted = true;
-
+    if (version !== bootVersion) return undefined;
     const App = getLegacyApp();
-    await runLegacyInit('navigation', () => App?.navigation?.init?.());
-    if (!booted || version !== bootVersion) return undefined;
+    // Navigation owns the page and permission state. Surface boot failures
+    // through App's retry screen instead of revealing an uninitialised shell.
+    if (typeof App?.navigation?.init !== 'function') throw new Error('navigation_unavailable');
+    await App.navigation.init();
+    if (version === bootVersion) booted = true;
     return undefined;
   })();
 
@@ -66,7 +58,6 @@ export function teardownLegacyApp(): void {
     App?.propertyAnalysis,
     App?.officeRecords,
     App?.navigation,
-    App?.dialogConsentAnimation,
     App?.animations,
   ];
   modules.forEach((module) => {

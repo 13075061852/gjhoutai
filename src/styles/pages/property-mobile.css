@@ -17,6 +17,16 @@ body .analysis-compare-dialog :is(.analysis-compare-copy, .analysis-compare-view
   body .analysis-compare-dialog .analysis-compare-param-panel { left: 0; right: auto; width: min(280px, calc(100vw - 48px)); }
   .app .shell .analysis-page .analysis-panel-head { flex-wrap: wrap; gap: 8px; padding: 12px; }
   .app .shell .analysis-page .analysis-panel-controls { min-width: 0; gap: 8px; }
+  .app .shell .analysis-page .analysis-panel-title-row { gap: 6px 8px; }
+  .app .shell .analysis-page .analysis-panel-count { font-size: 12px; }
+  .app .shell .analysis-page .analysis-panel-title-row:has(.analysis-selection-meta:not([hidden])) .analysis-panel-count { display: none; }
+  .app .shell .analysis-page .analysis-import-status.is-success { display: none; }
+  .app .shell .analysis-page .analysis-table :is(th, td) { font-size: 12px; }
+  .app .shell .analysis-page .analysis-table :is(th, td):nth-child(2) { left: auto; z-index: auto; }
+  .app .shell .analysis-page .analysis-table thead th:nth-child(2) { z-index: 2; }
+  .app .shell .analysis-page .analysis-table :is(th, td):first-child { padding-left: 10px; }
+  .app .shell .analysis-page .analysis-table th:first-child { padding-left: 34px; }
+  .app .shell .analysis-page .analysis-table :is(th, td):first-child .analysis-cell-main { max-width: 38vw; white-space: normal; overflow-wrap: anywhere; }
   .app .shell .analysis-page .analysis-panel-footer { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; }
   .app .shell .analysis-page .analysis-footer-total { font-size: 12px; }
   .app .shell .analysis-page .analysis-pagination { display: flex; width: 100%; min-width: 0; flex-wrap: nowrap; gap: 6px; }

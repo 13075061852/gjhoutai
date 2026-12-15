@@ -21,7 +21,8 @@ const mix = (base: string, tint: string, weight: number): string => {
 };
 
 const palettes: Palette[] = [
-  { id: 'workspace', name: '实验室青', tone: '清透 · 默认', desc: '雾青导航与清白工作区，同色强调，专注材料与数据。', accent: '#176d70', bg: '#f2f6f5', sidebar: '#e5eeec', navText: '#244441', navMuted: '#526e69' },
+  { id: 'cobalt', name: '实验室蓝', tone: '清晰 · 默认', desc: '深蓝导航与冷白工作区，钴蓝标识当前页面和主要操作。', accent: '#245ae8', bg: '#f3f6fb', sidebar: '#112446', navText: '#e8efff', navMuted: '#acbddb', active: '#245ae8' },
+  { id: 'workspace', name: '实验室青', tone: '清透 · 柔和', desc: '雾青导航与清白工作区，同色强调，专注材料与数据。', accent: '#176d70', bg: '#f2f6f5', sidebar: '#e5eeec', navText: '#244441', navMuted: '#526e69' },
   { id: 'green', name: '护眼绿', tone: '柔和 · 长时办公', desc: '鼠尾草绿导航搭配暖白卡片，低饱和而不失清晰。', accent: '#3c694b', bg: '#f2f5ee', sidebar: '#e5ebdf', navText: '#344936', navMuted: '#566b54' },
   { id: 'teal', name: '深海青', tone: '深导航 · 清爽', desc: '深海蓝青导航配浅冷色画布，强化工作区边界。', accent: '#126c80', bg: '#f1f6f8', sidebar: '#16343f', navText: '#d2e4e9', navMuted: '#a0bac2', active: '#285968' },
   { id: 'blue', name: '智能蓝', tone: '理性 · 明快', desc: '雾蓝导航、洁白卡片与清晰蓝色操作，适合高频检索。', accent: '#2f6fdd', bg: '#f2f5fa', sidebar: '#e6edf7', navText: '#2b4468', navMuted: '#536b8d' },
@@ -40,15 +41,17 @@ export const THEME_PRESETS: ThemePreset[] = palettes.map((p) => {
   const dark = Boolean(p.dark);
   const surface = p.surface || '#ffffff';
   const text = dark ? '#edf3f5' : mix('#182128', p.accent, .12);
+  // Use low-chroma dividers so adjacent table columns don't compete with selected data.
+  const neutral = p.id === 'cobalt' ? '#546784' : p.accent;
   const onAccent = dark ? '#102329' : '#ffffff';
   const active = p.active || p.accent;
   const activeText = p.activeText || '#ffffff';
   const vars: Record<string, string> = {
     '--bg': p.bg, '--surface': surface,
-    '--surface-2': mix(surface, p.accent, dark ? .07 : .035),
-    '--surface-3': mix(surface, p.accent, dark ? .13 : .075),
-    '--border': mix(surface, p.accent, dark ? .21 : .18),
-    '--border-2': mix(surface, p.accent, dark ? .34 : .30),
+    '--surface-2': mix(surface, neutral, dark ? .07 : .045),
+    '--surface-3': mix(surface, neutral, dark ? .13 : .08),
+    '--border': mix(surface, neutral, dark ? .21 : .18),
+    '--border-2': mix(surface, neutral, dark ? .34 : .30),
     '--text': text, '--text-2': mix(text, surface, .18),
     '--muted': mix(text, surface, dark ? .29 : .36),
     '--muted-2': mix(text, surface, dark ? .43 : .49),
@@ -78,7 +81,7 @@ export const THEME_PRESETS: ThemePreset[] = palettes.map((p) => {
   return { id: p.id, name: p.name, tone: p.tone, desc: p.desc, mode: dark ? 'dark' : 'light', swatches: [p.sidebar, p.bg, p.accent], vars };
 });
 
-export const DEFAULT_THEME_ID = 'workspace';
+export const DEFAULT_THEME_ID = 'cobalt';
 export const THEME_VAR_NAMES = Object.keys(THEME_PRESETS[0].vars);
 export const getThemePreset = (id?: string | null): ThemePreset => THEME_PRESETS.find((p) => p.id === id) || THEME_PRESETS[0];
 

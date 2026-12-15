@@ -151,18 +151,20 @@ export function getRecognitionRecord(id) {
   };
 }
 
-export function listInspectionReports({ keyword, limit } = {}) {
+export function listInspectionReports({ id, keyword, limit } = {}) {
   const needle = text(keyword);
+  const exactId = text(id);
+  const conditions = exactId ? 'WHERE id = ?' : needle
+    ? "WHERE instr(lower(coalesce(title,'') || char(10) || coalesce(category,'') || char(10) || coalesce(file_name,'') || char(10) || coalesce(notes,'')), lower(?)) > 0"
+    : '';
   const rows = queryAll(`
     SELECT id, title, category, file_name, file_size, notes, created_at
     FROM inspection_reports
-    ORDER BY created_at DESC
+    ${conditions}
+    ORDER BY created_at DESC, id DESC
     LIMIT ?
-  `, [needle ? 500 : clampLimit(limit, 30, 200)]);
-  const filtered = needle
-    ? rows.filter((row) => hit(row.title, needle) || hit(row.category, needle) || hit(row.file_name, needle) || hit(row.notes, needle))
-    : rows;
-  return filtered.slice(0, clampLimit(limit)).map((row) => ({
+  `, [...(exactId || needle ? [exactId || needle] : []), clampLimit(limit, 30, 200)]);
+  return rows.map((row) => ({
     id: row.id,
     title: row.title,
     category: row.category,
@@ -325,7 +327,7 @@ export function filterRecords(items, { keyword, limit } = {}) {
 }
 
 /** 办事记录：按类型/项目/日期/关键字过滤，保留明细表（最多 60 行/条）。 */
-export function listOfficeRecords({ keyword, type, project, dateFrom, dateTo, limit } = {}) {
+export function listOfficeRecords({ id, keyword, type, project, dateFrom, dateTo, limit } = {}) {
   const items = asArray(stateValue(OFFICE_RECORDS_KEY));
   const wantedType = text(type).toLowerCase();
   const wantedProject = text(project).toLowerCase();
@@ -333,6 +335,7 @@ export function listOfficeRecords({ keyword, type, project, dateFrom, dateTo, li
   const to = text(dateTo);
   const needle = text(keyword).toLowerCase();
   const matched = items.filter((item) => {
+    if (id && item.id !== id) return false;
     if (wantedType && !hit(item.type, wantedType)) return false;
     if (wantedProject && !hit(item.project, wantedProject)) return false;
     if (from && text(item.date) < from) return false;
@@ -342,6 +345,7 @@ export function listOfficeRecords({ keyword, type, project, dateFrom, dateTo, li
   });
   const trimmed = matched.slice(0, clampLimit(limit)).map((item) => ({
     ...item,
+    ...(Array.isArray(item.tableRows) && item.tableRows.length > 60 ? { totalDetailRows: item.tableRows.length, detailsTruncated: true } : {}),
     tableRows: Array.isArray(item.tableRows) ? item.tableRows.slice(0, 60) : item.tableRows,
   }));
   return {
@@ -353,15 +357,16 @@ export function listOfficeRecords({ keyword, type, project, dateFrom, dateTo, li
 }
 
 /** 灰份检测记录（办事记录页的灰份模块）。 */
-export function listAshRecords({ keyword, limit } = {}) {
+export function listAshRecords({ id, keyword, limit } = {}) {
   const items = asArray(stateValue(ASH_RECORDS_KEY));
-  const matched = filterRecords(items, { keyword, limit });
+  const matched = filterRecords(id ? items.filter(item => item.id === id) : items, { keyword, limit });
   return { total: items.length, returned: matched.length, records: matched };
 }
 
 /** 物性分析报告判定范围（型号 + 指标 + 上下限）。 */
+export const allReportRanges = () => asArray(stateValue(REPORT_RANGES_KEY));
 export function reportRanges({ model, keyword, limit } = {}) {
-  const items = asArray(stateValue(REPORT_RANGES_KEY));
-  const matched = filterRecords(items, { keyword: model || keyword, limit });
+  const items = allReportRanges();
+  const matched = filterRecords(model ? items.filter(item => hit(item.model, text(model))) : items, { keyword, limit });
   return { total: items.length, returned: matched.length, ranges: matched };
 }

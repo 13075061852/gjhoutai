@@ -27,34 +27,9 @@ export interface MountedAccountMenu {
 export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccountMenu | null {
   const { user, initialAvatarUrl, signal, isDisposed, onAvatarChange, onLoggedOut } = options;
   const topActions = document.querySelector('.top-actions');
-  const topActionsHome = topActions?.parentElement ?? null;
-  const topActionsNextSibling = topActions?.nextSibling ?? null;
-  const sidebarMobileActions = document.querySelector('[data-sidebar-mobile-actions]');
-
-  // Tablet uses the compact rail, whose mobile action area is hidden.
-  // Only move the account actions into the navigation drawer on actual phones.
-  const mobileActionsQuery = window.matchMedia('(max-width: 720px)');
-  const placeTopActions = () => {
-    if (!topActions || !topActionsHome) return;
-    if (mobileActionsQuery.matches && sidebarMobileActions) {
-      sidebarMobileActions.append(topActions);
-      return;
-    }
-    topActionsHome.insertBefore(topActions, topActionsNextSibling);
-  };
-  placeTopActions();
-  mobileActionsQuery.addEventListener('change', placeTopActions);
-
-  const cleanupPlacement = () => {
-    mobileActionsQuery.removeEventListener('change', placeTopActions);
-    if (topActions && topActionsHome) {
-      topActionsHome.insertBefore(topActions, topActionsNextSibling);
-    }
-  };
-
   const accountButton = topActions?.querySelector<HTMLButtonElement>('.icon-btn');
   if (!accountButton || !topActions) {
-    return { renderAvatar: () => {}, cleanup: cleanupPlacement };
+    return { renderAvatar: () => {}, cleanup: () => {} };
   }
 
   const accountWrap = document.createElement('div');
@@ -65,6 +40,7 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
   accountButton.setAttribute('aria-haspopup', 'menu');
   accountButton.setAttribute('aria-expanded', 'false');
   accountButton.setAttribute('aria-label', '账户菜单');
+  const displayName = user.displayName?.trim() || user.username;
 
   const createAccountAvatar = (url: string | null) => {
     const avatar = document.createElement('span');
@@ -77,9 +53,7 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
       image.alt = '';
       avatar.append(image);
     } else {
-      const icon = document.createElement('i');
-      icon.className = 'ti ti-user';
-      avatar.append(icon);
+      avatar.textContent = Array.from(displayName)[0]?.toUpperCase() || '我';
     }
     return avatar;
   };
@@ -87,8 +61,11 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
   const renderAvatar = (url: string | null) => {
     const label = document.createElement('span');
     label.className = 'top-auth-label';
-    label.textContent = '账户';
-    accountButton.replaceChildren(createAccountAvatar(url), label);
+    label.textContent = displayName;
+    const chevron = document.createElement('i');
+    chevron.className = 'ti ti-chevron-down';
+    chevron.setAttribute('aria-hidden', 'true');
+    accountButton.replaceChildren(createAccountAvatar(url), label, chevron);
   };
   renderAvatar(initialAvatarUrl);
 
@@ -134,7 +111,7 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
   avatarInput.accept = 'image/png,image/jpeg,image/webp';
   avatarInput.hidden = true;
 
-  const avatarButton = createMenuItem('添加头像', 'ti-photo-up');
+  const avatarButton = createMenuItem('设置头像', 'ti-photo-up');
   avatarButton.addEventListener('click', () => {
     setFeedback('');
     avatarInput.click();
@@ -212,8 +189,20 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
   document.addEventListener('click', (event) => {
     if (!accountWrap.contains(event.target as Node)) setOpen(false);
   }, { signal });
+  document.addEventListener('focusin', (event) => {
+    if (!accountWrap.contains(event.target as Node)) setOpen(false);
+  }, { signal });
   accountWrap.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setOpen(true);
+      const items = [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'ArrowDown' ? current + 1 : (current < 0 ? -1 : current - 1);
+      items[(next + items.length) % items.length]?.focus();
+      return;
+    }
+    if (event.key !== 'Escape' || menu.hidden) return;
     setOpen(false);
     accountButton.focus();
   }, { signal });
@@ -222,6 +211,12 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
 
   return {
     renderAvatar,
-    cleanup: cleanupPlacement,
+    cleanup: () => {
+      const placeholder = document.createElement('button');
+      placeholder.className = 'icon-btn';
+      placeholder.type = 'button';
+      placeholder.setAttribute('aria-label', '账户');
+      accountWrap.replaceWith(placeholder);
+    },
   };
 }

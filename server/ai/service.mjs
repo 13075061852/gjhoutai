@@ -225,7 +225,9 @@ const handle = async (request, response) => {
 
   if (request.method === 'GET' && (route === '/health' || route === '/model')) {
     const model = await describeModel();
-    return sendJson(response, model.ready ? 200 : 503, { ok: model.ready, model, stats: stats() }, cors);
+    return sendJson(response, model.ready ? 200 : 503, {
+      ok: model.ready, model, stats: stats(), capabilities: { materialContext: 1, documentText: ['pdf', 'xlsx', 'docx'] },
+    }, cors);
   }
 
   const user = getSessionUser(request);
@@ -366,7 +368,7 @@ const handle = async (request, response) => {
       if (!record || record.userId !== user.id) return sendJson(response, 400, { error: '附件不存在或已过期，请重新上传' }, cors);
       files.push({ id: record.id, name: record.name, type: record.type, size: record.size, path: record.path });
     }
-    const run = await startRun({ user, prompt: body.prompt, threadId: body.threadId, attachments: files, modelId: body.modelId, webSearch: body.webSearch,
+    const run = await startRun({ user, prompt: body.prompt, threadId: body.threadId, attachments: files, modelId: body.modelId, webSearch: body.webSearch, materialContext: body.materialContext, spectrumReport: body.spectrumReport === true,
       sessionCookie: `gjh_session=${parseCookies(request.headers.cookie)[SESSION_COOKIE]}` });
     return sendJson(response, 202, { run: run.toJSON() }, cors);
   }

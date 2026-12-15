@@ -1,24 +1,45 @@
 import { ensureLegacyApp, ensurePublicApp } from '../core/app-context';
 
-// System toast notifications are disabled across the workspace. Preserve the
-// callable API so existing business actions do not fall back to other popups.
-(function () {
-  const App = ensureLegacyApp();
-  const PublicApp = ensurePublicApp();
-  const clear = () => {
-    document.querySelectorAll('.system-notify-stack, .system-notify-item').forEach((element) => element.remove());
-  };
-  const silent = (_message?: unknown, _options?: unknown): null => null;
-  const api = {
-    show: (_options?: unknown): null => null,
-    success: silent,
-    warn: silent,
-    error: silent,
-    info: silent,
-    close: (_key?: unknown, _immediate?: boolean): void => {},
-    clear,
-  };
+// Errors stay next to the operation that produced them. Never stack floating
+// toasts over the data table, and don't report a successful save on click.
+type Feedback = { key?: string; message?: string; tone?: string };
+
+const clear = (key?: string) => {
+  document.querySelectorAll<HTMLElement>('.workspace-feedback').forEach(element => {
+    if (!key || element.dataset.key === key) element.remove();
+  });
+};
+
+const show = ({ key, message, tone = 'info' }: Feedback = {}): null => {
+  if (tone === 'success') { clear(); return null; }
+  if (!message || !['warn', 'error'].includes(tone)) return null;
+  const dialog = document.querySelector<HTMLElement>('.dialog-overlay:not([hidden]) :is(.analysis-range-card, .analysis-compare-card, .analysis-report-card)');
+  const parent = dialog || document.querySelector<HTMLElement>('.shell > .main');
+  if (!parent) return null;
   clear();
-  App.notify = api;
-  PublicApp.notify = api;
-}());
+  const notice = document.createElement('div');
+  notice.className = 'workspace-feedback';
+  notice.dataset.key = key || '';
+  notice.dataset.tone = tone;
+  const text = document.createElement('span');
+  text.setAttribute('role', 'alert');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '关闭';
+  close.setAttribute('aria-label', '关闭提示');
+  close.addEventListener('click', () => notice.remove());
+  notice.append(text, close);
+  if (dialog) dialog.prepend(notice);
+  else parent.insertBefore(notice, parent.querySelector(':scope > .content'));
+  text.textContent = message;
+  return null;
+};
+
+const feedback = (tone: string) => (message: string, options: Feedback = {}) => show({ ...options, message, tone });
+const api = {
+  show, success: feedback('success'), warn: feedback('warn'), error: feedback('error'), info: feedback('info'),
+  close: clear, clear,
+};
+document.querySelectorAll('.system-notify-stack, .system-notify-item').forEach(element => element.remove());
+ensureLegacyApp().notify = api;
+ensurePublicApp().notify = api;

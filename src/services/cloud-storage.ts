@@ -20,13 +20,13 @@ const dataUrlToBlob = (dataUrl: string): Blob => {
   return new Blob([bytes], { type: mime });
 };
 
-const parseJson = async <T>(response: Response): Promise<T | null> => {
-  if (response.status === 204 || response.status === 404) return null;
+const parseJson = async <T>(response: Response, emptyValue: 'missing' | 'json-null' = 'missing'): Promise<T | null> => {
+  if (emptyValue === 'missing' && (response.status === 204 || response.status === 404)) return null;
   if (!response.ok) {
     throw new Error(`Storage request failed: HTTP ${response.status}`);
   }
   const text = await response.text();
-  if (!text.trim()) return null;
+  if (emptyValue === 'missing' ? !text.trim() : text.trim() === 'null') return null;
   const payload = parseJsonMaybe<T>(text);
   if (payload == null) {
     throw new Error('Storage response is not valid JSON');
@@ -35,9 +35,10 @@ const parseJson = async <T>(response: Response): Promise<T | null> => {
 };
 
 export const cloudStorage = {
-  async getPropertyData<T>(): Promise<{ data: T; sourceFileName: string } | null> {
-    const response = await fetchWithTimeout(buildUrl('/api/property-data'), { credentials: 'include' });
-    return await parseJson<{ data: T; sourceFileName: string }>(response);
+  async getPropertyData<T>(signal?: AbortSignal): Promise<{ data: T; sourceFileName: string } | null> {
+    const response = await fetchWithTimeout(buildUrl('/api/property-data'), { credentials: 'include', signal });
+    // This endpoint returns the JSON literal null when no workbook has been imported.
+    return await parseJson<{ data: T; sourceFileName: string }>(response, 'json-null');
   },
 
   async putPropertyData<T>(data: T, sourceFile: File | null = null, onProgress?: (percent: number) => void): Promise<boolean> {

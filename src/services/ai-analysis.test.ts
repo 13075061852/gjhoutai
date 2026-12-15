@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiAnalysis, aiToolLabel, createPlatformUrlResolver, startAiRun, streamAiRun } from './ai-analysis';
+import { SPECTRUM_REPORT, SAMPLE_RELATIONS } from '../utils/materialContext';
 
 const streamOf = (frames: string[]) => {
   const encoder = new TextEncoder();
@@ -54,6 +55,24 @@ describe('ai-analysis 客户端', () => {
     expect(String(url)).toContain('/api/ai/runs');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ prompt: '查一下 320G6', threadId: '默认' });
+  });
+
+  it('关联分析只提交定位键并强制关闭联网，非法关联不会发出请求', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ run: { id: 'selected' } })));
+    await startAiRun('按页复核', { webSearch: true, materialContext: { kind: 'report', items: [{ id: 'r1', title: '内部配方报告' }] } });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      prompt: '按页复核', webSearch: false, materialContext: { kind: 'report', items: [{ id: 'r1' }] },
+    });
+    await expect(startAiRun('读取', { materialContext: { kind: 'spectrum', items: [{ id: '../bad' }] } })).rejects.toThrow('失效');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('只有默认图谱报告及明确的分样选项允许自动补充 PDF', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ run: { id: 'spectrum' } })));
+    for (const prompt of [SPECTRUM_REPORT, SPECTRUM_REPORT + '\n' + SAMPLE_RELATIONS[1][1], SPECTRUM_REPORT + ' 改为 Word', '解释这两个峰']) {
+      await startAiRun(prompt, { materialContext: { kind: 'spectrum', items: [{ id: 'r1', title: '原图' }] } });
+    }
+    expect(fetchMock.mock.calls.map(call => JSON.parse(String(call[1]?.body)).spectrumReport)).toEqual([true,true,undefined,undefined]);
   });
 
   it('上传附件时带上原始文件名与类型，并把附件 id 随提问发出', async () => {

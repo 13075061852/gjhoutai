@@ -1,4 +1,5 @@
 import { getLegacyApp, getPublicApp } from '../core/app-context';
+import { analyzeRecords } from '../../utils/aiEntry';
 import '../../styles/pages/spectrum-analysis.css';
 import '../../styles/pages/spectrum-mobile.css';
 import '../../styles/pages/spectrum-detail.css';
@@ -21,6 +22,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   const PublicApp = getPublicApp();
 
   const { utils } = App;
+  const canEdit = () => App.permissions?.canCurrentUserEditPage?.('spectrum-analysis') === true;
   const STORAGE_KEY = 'gjh-spectrum-user-images-v2';
   const EDIT_STORAGE_KEY = 'gjh-spectrum-edits-v2';
   const FILTER_STORAGE_KEY = LOCAL_STORAGE_KEYS.spectrumFilterState;
@@ -33,6 +35,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   const DELETE_ANIMATION_MS = 240;
 
   const state: any = {
+    ready: false,
     items: [],
     edits: {},
     selectedIds: new Set(),
@@ -88,6 +91,8 @@ import { createTaskQueue } from '../../utils/taskQueue';
     refs.tagFilters = document.getElementById('spectrumTagFilters');
     refs.previewSelectedBtn = document.getElementById('spectrumPreviewSelectedBtn');
     refs.galleryZoomBtn = document.getElementById('spectrumGalleryZoomBtn');
+    refs.aiBtn = document.getElementById('spectrumAiBtn');
+    refs.aiEditBtn = document.getElementById('spectrumAiEditBtn');
     refs.clearSelectedBtn = document.getElementById('spectrumClearSelectedBtn');
     refs.deleteSelectedBtn = document.getElementById('spectrumDeleteSelectedBtn');
     refs.selectedList = document.getElementById('spectrumSelectedList');
@@ -104,12 +109,17 @@ import { createTaskQueue } from '../../utils/taskQueue';
       refs.uploadStatus = status;
     }
     refs.gallery = document.getElementById('spectrumGallery');
+    refs.page = refs.gallery?.closest('.spectrum-page');
     refs.toggleDetailBtn = document.getElementById('spectrumToggleDetailBtn');
     refs.workbench = refs.gallery?.closest('.spectrum-workbench');
     refs.galleryPanel = refs.gallery?.closest('.spectrum-gallery-panel');
     refs.galleryPanel?.querySelectorAll('.spectrum-upload-progress').forEach((node) => node.remove());
     refs.detailPanel = document.getElementById('spectrumDetailPanel');
     refs.modeButtons = document.querySelectorAll('[data-spectrum-mode]');
+    for (const button of [refs.uploadBtn, refs.importBtn, refs.deleteSelectedBtn]) {
+      if (button) button.hidden = !canEdit();
+    }
+    syncModeButtons();
   };
 
   const ensureExportCategoryPicker = () => {
@@ -215,6 +225,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     const edited = { ...item, ...(state.edits[item.id] || {}) };
     return {
       ...edited,
+      tags: Array.isArray(edited.tags) ? edited.tags : [],
       spectrumType: edited.spectrumType || getSpectrumTypeFromName(edited.title || edited.code),
     };
   };
@@ -399,6 +410,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     loadFilterState();
     validateFilterState();
     state.activeId = state.items[0]?.id || '';
+    state.ready = true;
   };
 
   const saveUploadedItems = async () => {
@@ -549,7 +561,9 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
   const syncModeButtons = () => {
     refs.modeButtons.forEach((button) => {
-      button.classList.toggle('is-active', (button.getAttribute('data-spectrum-mode') || 'ALL') === state.mode);
+      const active = (button.getAttribute('data-spectrum-mode') || 'ALL') === state.mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
   };
 
@@ -590,17 +604,14 @@ import { createTaskQueue } from '../../utils/taskQueue';
     return [...ordered, ...rest];
   };
 
-  const renderFilterButton = (value, activeValue, count, attr) => {
+  const renderFilterButton = (value, activeValue, count, selectedCount, attr) => {
     const active = value === activeValue ? ' is-active' : '';
-    const selectedCount = value === '全部'
-      ? getSelectedItems().length
-      : getSelectedItems().filter((item) => item.category === value).length;
     return `
       <button class="spectrum-filter-btn${active}" type="button" draggable="true" aria-pressed="${value === activeValue}" ${attr}="${utils.escapeHtml(value)}">
           <span>${utils.escapeHtml(value)}</span>
         <span class="spectrum-filter-counts">
           <em>${count}</em>
-          <strong>${selectedCount}</strong>
+          ${selectedCount ? `<strong title="已选 ${selectedCount} 张" aria-label="已选 ${selectedCount} 张">${selectedCount}</strong>` : ''}
         </span>
       </button>
     `;
@@ -628,12 +639,15 @@ import { createTaskQueue } from '../../utils/taskQueue';
       saveFilterState();
     }
 
-    if (refs.categoryFilters) refs.categoryFilters.innerHTML = visibleCategories.map((category) => {
-      const count = category === '全部'
-        ? itemsInSearchAndMode.length
-        : itemsInSearchAndMode.filter((item) => item.category === category).length;
-      return renderFilterButton(category, state.category, count, 'data-spectrum-category');
-    }).join('');
+    const counts = new Map<string, number>();
+    const selected = new Map<string, number>();
+    for (const { category } of itemsInSearchAndMode) counts.set(category, (counts.get(category) || 0) + 1);
+    for (const { category } of getSelectedItems()) selected.set(category, (selected.get(category) || 0) + 1);
+    counts.set('全部', itemsInSearchAndMode.length);
+    selected.set('全部', state.selectedIds.size);
+    if (refs.categoryFilters) refs.categoryFilters.innerHTML = visibleCategories.map((category) =>
+      renderFilterButton(category, state.category, counts.get(category) || 0, selected.get(category) || 0, 'data-spectrum-category')
+    ).join('') || '<p class="spectrum-category-empty" role="status">没有匹配的分类</p>';
 
     if (refs.tagFilters) refs.tagFilters.innerHTML = tags.map((tag) => {
       const count = tag === '全部'
@@ -642,6 +656,8 @@ import { createTaskQueue } from '../../utils/taskQueue';
       const active = tag === state.tag ? ' is-active' : '';
       return `<button class="spectrum-tag-filter${active}" type="button" aria-pressed="${tag === state.tag}" data-spectrum-tag="${utils.escapeHtml(tag)}">${utils.escapeHtml(tag)} <span>${count}</span></button>`;
     }).join('');
+    const tagRow = refs.tagFilters?.closest('.spectrum-toolbar-tags');
+    if (tagRow) tagRow.hidden = tags.length < 2;
 
   };
 
@@ -730,6 +746,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const saveDetailForm = (form, options = {} as any) => {
+    if (!canEdit()) return null;
     const id = form.elements.id.value;
     const index = state.items.findIndex((item) => item.id === id);
     if (index < 0) return null;
@@ -809,6 +826,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const openDeleteDialog = async (id, mode = 'single') => {
+    if (!canEdit()) return;
     const item = state.items.find((entry) => entry.id === id);
     const selectedCount = state.selectedIds.size;
     if (mode === 'single' && !item) return;
@@ -965,25 +983,49 @@ import { createTaskQueue } from '../../utils/taskQueue';
     };
   };
 
+  const chartIllustration = `
+    <svg class="data-library-art" viewBox="0 0 180 128" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <ellipse cx="90" cy="113" rx="70" ry="6" fill="currentColor" stroke="none" opacity=".09"/>
+      <rect x="28" y="24" width="116" height="77" rx="9" transform="rotate(-10 86 62)" fill="var(--accent-soft)" stroke="var(--border-2)"/>
+      <rect x="31" y="31" width="120" height="77" rx="9" fill="var(--surface)"/>
+      <path d="M32 47h118" opacity=".4"/>
+      <path d="M41 39h.01M48 39h.01M55 39h.01" stroke-width="3.5" opacity=".7"/>
+      <path d="M43 57h96M43 76h96M43 96h96M66 57v39M90 57v39M114 57v39" opacity=".14"/>
+      <path d="M43 91h12q5 0 7-8l4-9q3-6 6 4l2 4q4 9 8-2l6-18q4-11 7 6l5 18q4 12 7-1l4-8q3-6 7 4l3 6q2 4 7 4h11v5H43Z" fill="var(--accent-soft)" stroke="none"/>
+      <path d="M43 91h12q5 0 7-8l4-9q3-6 6 4l2 4q4 9 8-2l6-18q4-11 7 6l5 18q4 12 7-1l4-8q3-6 7 4l3 6q2 4 7 4h11" stroke-width="2.6"/>
+      <circle cx="91" cy="58" r="4" fill="var(--surface)"/>
+      <path d="M20 22h10m-5-5v10m133 44h8m-4-4v8M61 14h6m-3-3v6" opacity=".46"/>
+      <circle cx="141" cy="35" r="17" fill="currentColor" stroke="var(--surface)" stroke-width="3"/>
+      <path d="M141 42V28m-6 6 6-6 6 6" stroke="var(--on-accent)" stroke-width="2.6"/>
+    </svg>`;
+
   const renderGallery = () => {
     const items = syncActiveWithFilteredItems();
+    refs.page?.classList.toggle('is-empty-library', !state.items.length);
+    refs.workbench?.classList.toggle('has-no-matches', !items.length);
+    if (refs.toggleDetailBtn) refs.toggleDetailBtn.hidden = !items.length;
     const selectedCount = state.selectedIds.size;
     setGalleryCountText(items.length, selectedCount);
     refs.gallery.className = 'spectrum-gallery is-grid';
 
     if (!items.length) {
-      const hasFilter = Boolean(state.query.trim()) || state.mode !== 'ALL' || state.category !== '全部' || state.tag !== '全部';
+      const hasFilter = state.items.length > 0;
       const emptyTitle = hasFilter ? '没有匹配的图谱' : '暂无图谱文件';
       const emptyText = hasFilter
-        ? '请调整搜索关键词、分类、标签或图谱类型后再查看。'
-        : '拖拽图片到这里，或点击“上传图谱”添加你的文件。';
+        ? '试试其他关键词，或清除筛选查看全部图谱。'
+        : canEdit() ? '可拖入图谱图片，或批量导入 ZIP 图谱包。' : '测试人员上传图谱后，你可以在这里查看和对比。';
       refs.gallery.className = 'spectrum-gallery is-empty';
       refs.gallery.innerHTML = `
-          <div class="spectrum-empty-state">
-            <div class="spectrum-empty-icon"><i class="ti ti-photo-up" aria-hidden="true"></i></div>
-            <div class="spectrum-empty-title">${utils.escapeHtml(emptyTitle)}</div>
+        <div class="spectrum-empty-state" role="status">
+          ${hasFilter ? '<div class="spectrum-empty-icon"><i class="ti ti-search" aria-hidden="true"></i></div>' : chartIllustration}
+          <div class="spectrum-empty-title">${utils.escapeHtml(emptyTitle)}</div>
           <div class="spectrum-empty-text">${utils.escapeHtml(emptyText)}</div>
-          </div>
+          ${hasFilter || canEdit() ? `<div class="data-library-actions">
+            ${hasFilter ? '<button type="button" data-gallery-action="reset" class="analysis-toolbar-btn analysis-toolbar-btn-primary"><i class="ti ti-refresh" aria-hidden="true"></i>清除筛选</button>' : `
+              <button type="button" data-gallery-action="upload" class="analysis-toolbar-btn analysis-toolbar-btn-primary"><i class="ti ti-upload" aria-hidden="true"></i>上传图谱</button>
+              <button type="button" data-gallery-action="import" class="analysis-toolbar-btn"><i class="ti ti-package-import" aria-hidden="true"></i>导入图谱包</button>`}
+          </div>` : ''}
+        </div>
       `;
       return;
     }
@@ -1015,7 +1057,6 @@ import { createTaskQueue } from '../../utils/taskQueue';
         </article>
       `;
     }).join('');
-    observeLazyImages();
   };
 
   const getCategoryButtons = () => [...(refs.categoryFilters?.querySelectorAll('[data-spectrum-category]') || [])];
@@ -1045,8 +1086,23 @@ import { createTaskQueue } from '../../utils/taskQueue';
     .map((button) => button.getAttribute('data-spectrum-category') || '')
     .filter(Boolean);
 
+  const applyDetailAccess = (root: HTMLElement) => {
+    if (canEdit()) return;
+    root.querySelectorAll<HTMLElement>('.spectrum-editor-actions, .spectrum-editor-tag-entry').forEach((element) => { element.hidden = true; });
+    root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea').forEach((field) => {
+      field.readOnly = true;
+      field.placeholder = '未填写';
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-spectrum-tag-chip]').forEach((button) => {
+      button.disabled = true;
+      button.removeAttribute('aria-label');
+      button.querySelector('i')?.remove();
+    });
+  };
+
   const renderDetail = () => {
     refs.detailPanel.innerHTML = renderSpectrumDetailEditor(getActiveItem());
+    applyDetailAccess(refs.detailPanel);
   };
 
   const updateActions = () => {
@@ -1054,6 +1110,15 @@ import { createTaskQueue } from '../../utils/taskQueue';
     if (refs.printBtn) refs.printBtn.disabled = selectedCount < 1;
     if (refs.previewSelectedBtn) refs.previewSelectedBtn.disabled = selectedCount < 1;
     if (refs.galleryZoomBtn) refs.galleryZoomBtn.disabled = selectedCount < 1;
+    if (refs.clearSelectedBtn) refs.clearSelectedBtn.hidden = !selectedCount;
+    if (refs.deleteSelectedBtn) refs.deleteSelectedBtn.hidden = !selectedCount || !canEdit();
+    if (refs.previewSelectedBtn) refs.previewSelectedBtn.hidden = !selectedCount;
+    if (refs.galleryZoomBtn) refs.galleryZoomBtn.hidden = !selectedCount;
+    if (refs.aiBtn) {
+      refs.aiBtn.hidden = !selectedCount;
+      refs.aiBtn.setAttribute('aria-label', `AI 成分报告，立即分析已选的 ${selectedCount} 张图谱并生成 PDF`);
+    }
+    if (refs.aiEditBtn) refs.aiEditBtn.hidden = !selectedCount;
     if (refs.batchTagBtn) refs.batchTagBtn.disabled = selectedCount < 1;
   };
 
@@ -1068,7 +1133,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     animations?.setClass?.(refs.toggleDetailBtn, 'is-collapsed', !detailVisible)
       ?? refs.toggleDetailBtn.classList.toggle('is-collapsed', !detailVisible);
     const label = refs.toggleDetailBtn.querySelector('span');
-    if (label) label.textContent = detailVisible ? '\u6536\u8d77\u8be6\u60c5' : '\u7f16\u8f91';
+    if (label) label.textContent = detailVisible ? '收起详情' : canEdit() ? '编辑' : '详情';
   };
 
   const setDetailCollapsed = (collapsed) => {
@@ -1104,6 +1169,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     state.detailCollapsed = true;
     state.detailModalOpen = true;
     refs.detailModal = modal;
+    applyDetailAccess(modal);
     document.body.appendChild(modal);
     refs.detailModalCleanup?.();
     refs.detailModalCleanup = bindDialogBehavior({
@@ -1137,10 +1203,11 @@ import { createTaskQueue } from '../../utils/taskQueue';
     state.galleryCountSelected = selected;
     if (!refs.galleryCount) return;
     const compact = isSpectrumMobileLayout();
+    if (refs.searchInput) refs.searchInput.placeholder = compact ? '搜索图谱' : '搜索图谱名称、编号、分类或标签';
     refs.galleryCount.hidden = false;
     refs.galleryCount.textContent = compact
       ? (selected > 0 ? `已选 ${selected} 张` : `共 ${total} 张`)
-      : `共 ${total} 张，已选 ${selected} 张`;
+      : `共 ${total} 张${selected ? `，已选 ${selected} 张` : ''}`;
   };
 
   const syncGalleryCountText = () => {
@@ -1225,7 +1292,6 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const render = () => {
-    syncActiveWithFilteredItems();
     renderFilters();
     renderGallery();
     renderDetail();
@@ -1481,6 +1547,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     refs.galleryPanel.setAttribute('aria-busy', active ? 'true' : 'false');
     refs.uploadBtn?.classList.toggle('is-uploading', active);
     if (refs.uploadBtn) refs.uploadBtn.disabled = active;
+    refs.gallery?.querySelectorAll('[data-gallery-action]').forEach((button) => { button.disabled = active; });
   };
 
   const downloadBlob = (blob, fileName) => {
@@ -1601,6 +1668,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const importSpectrumPackage = async (file) => {
+    if (!state.ready || !canEdit()) return;
     if (!file) return;
     try {
       await ensureJsZipLoaded();
@@ -1791,6 +1859,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const uploadSpectrumFiles = async (fileList) => {
+    if (!state.ready || !canEdit()) return;
     const selectedFiles = [...(fileList || [])];
     if (!selectedFiles.length) return;
 
@@ -1932,6 +2001,25 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
     refs.previewSelectedBtn?.addEventListener('click', previewSelected);
     refs.galleryZoomBtn?.addEventListener('click', previewSelected);
+    const openSpectrumAnalysis = async (startSpectrumReport: boolean) => {
+      const selected = new Map<string, { title: string; spectrumType: string }>(
+        getSelectedItems().map(item => [item.id, item] as const));
+      // Preserve click order for "选图 1/2/3", including when filters change.
+      const items = [...state.selectedIds].map(id => {
+        const { title, spectrumType } = selected.get(id) || {};
+        const hasType = spectrumType && String(title || '').toUpperCase().includes(spectrumType);
+        return { id, title: [title, !hasType && spectrumType].filter(Boolean).join(' · ') };
+      });
+      if (!items.length || refs.aiBtn.disabled) return;
+      refs.aiBtn.disabled = refs.aiEditBtn.disabled = true;
+      try {
+        await analyzeRecords({ kind: 'spectrum', items }, { startSpectrumReport });
+      } finally {
+        refs.aiBtn.disabled = refs.aiEditBtn.disabled = false;
+      }
+    };
+    refs.aiBtn?.addEventListener('click', () => void openSpectrumAnalysis(true));
+    refs.aiEditBtn?.addEventListener('click', () => void openSpectrumAnalysis(false));
 
     refs.clearSelectedBtn?.addEventListener('click', () => {
     state.selectedIds.clear();
@@ -2022,6 +2110,17 @@ import { createTaskQueue } from '../../utils/taskQueue';
     });
 
     refs.gallery?.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-gallery-action]')?.dataset.galleryAction;
+      if (action === 'retry') { void loadLibrary(); return; }
+      if (action === 'reset') {
+        restoreFilterState({});
+        if (refs.categorySearchInput) refs.categorySearchInput.value = '';
+        render();
+        refs.searchInput?.focus();
+        return;
+      }
+      if (action === 'upload') { refs.uploadBtn?.click(); return; }
+      if (action === 'import') { refs.importBtn?.click(); return; }
       const card = event.target.closest('[data-spectrum-id]');
       if (card) {
         toggleSelected(card.getAttribute('data-spectrum-id'));
@@ -2152,6 +2251,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
       syncTagValue(form);
       if (!saveDetailForm(form, { skipRender: true })) return;
       renderGallery();
+      observeLazyImages();
       renderFilters();
       updateActions();
     });
@@ -2345,12 +2445,14 @@ import { createTaskQueue } from '../../utils/taskQueue';
     refs.galleryPanel?.addEventListener('dragenter', (event) => {
       if (!hasSpectrumUploadDragData(event.dataTransfer)) return;
       event.preventDefault();
+      if (!canEdit()) return;
       refs.galleryPanel.classList.add('is-drag-over');
     });
 
     refs.galleryPanel?.addEventListener('dragover', (event) => {
       if (!hasSpectrumUploadDragData(event.dataTransfer)) return;
       event.preventDefault();
+      if (!canEdit()) { event.dataTransfer.dropEffect = 'none'; return; }
       event.dataTransfer.dropEffect = 'copy';
       refs.galleryPanel.classList.add('is-drag-over');
     });
@@ -2366,6 +2468,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
         return;
       }
       event.preventDefault();
+      if (!canEdit()) return;
       refs.galleryPanel.classList.remove('is-drag-over');
       const files = [...(event.dataTransfer.files || [])];
       if (!files.length) return;
@@ -2378,22 +2481,39 @@ import { createTaskQueue } from '../../utils/taskQueue';
   const init = async () => {
     initRefs();
     if (!refs.gallery) return;
-    if (refs.uploadBtn) refs.uploadBtn.disabled = true;
-    if (refs.importBtn) refs.importBtn.disabled = true;
     bindEvents();
     cleanupMobileLayout?.();
     const page = refs.gallery.closest('.spectrum-page');
     if (page) cleanupMobileLayout = mountSpectrumMobileLayout(page);
     setupDetailAutoCollapse();
+    await loadLibrary();
+  };
+
+  const loadLibrary = async () => {
+    state.ready = false;
+    if (refs.uploadBtn) refs.uploadBtn.disabled = true;
+    if (refs.importBtn) refs.importBtn.disabled = true;
+    refs.page?.classList.add('is-empty-library');
     refs.gallery.className = 'spectrum-gallery is-empty';
     refs.gallery.innerHTML = `
       <div class="spectrum-empty-state">
         <div class="spectrum-empty-icon"><i class="ti ti-loader-2" aria-hidden="true"></i></div>
         <div class="spectrum-empty-title">正在加载图谱</div>
-        <div class="spectrum-empty-text">正在读取本地保存的图片。</div>
+        <div class="spectrum-empty-text">正在读取图谱目录。</div>
       </div>
     `;
-    await loadItems();
+    try {
+      await loadItems();
+    } catch {
+      refs.gallery.innerHTML = `
+        <div class="spectrum-empty-state" role="alert">
+          <div class="spectrum-empty-icon"><i class="ti ti-cloud-data-connection" aria-hidden="true"></i></div>
+          <div class="spectrum-empty-title">暂时无法读取图谱</div>
+          <div class="spectrum-empty-text">请检查网络与登录状态后重试。</div>
+          <button type="button" class="analysis-toolbar-btn" data-gallery-action="retry"><i class="ti ti-refresh" aria-hidden="true"></i>重新加载</button>
+        </div>`;
+      return;
+    }
     if (refs.uploadBtn) refs.uploadBtn.disabled = false;
     if (refs.importBtn) refs.importBtn.disabled = false;
     render();
@@ -2419,6 +2539,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
   App.spectrumAnalysis = {
     refresh: async () => {
+      if (!state.ready) return loadLibrary();
       const activeId = state.activeId;
       await loadItems();
       const ids = new Set(state.items.map((item) => item.id));

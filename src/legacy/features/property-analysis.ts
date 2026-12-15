@@ -5,7 +5,7 @@ import '../../styles/pages/property-toolbar.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { getCompactPagination } from '../../utils/compactPagination';
 import { bindDialogBehavior } from '../../utils/dialog';
-import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
+import { analyzeRecords } from '../../utils/aiEntry';
 import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
 import { LOCAL_STORAGE_KEYS } from '../../services/local-storage-keys';
 import {
@@ -22,6 +22,7 @@ import {
   if (!App) return;
 
   const { constants, utils } = App;
+  const canEdit = () => App.permissions?.canCurrentUserEditPage?.('property-analysis') === true;
   const PAGE_SIZE_DEFAULT = 20;
   const ALL_PROPERTY_SHEETS_KEY = '__all_property_sheets__';
   const ALL_PROPERTY_SHEETS_LABEL = '全部分类';
@@ -166,7 +167,8 @@ import {
     '结果',
   ]);
 
-  const refs = {
+  // The module is cached across sessions, but the workspace DOM is recreated.
+  const readPageRefs = () => ({
     searchInput: document.getElementById('analysisSearchInput'),
     searchMode: document.getElementById('analysisSearchMode'),
     searchSuggest: document.getElementById('analysisSearchSuggest'),
@@ -179,24 +181,28 @@ import {
     pageNumbers: document.getElementById('analysisPageNumbers'),
     selectAllBtn: document.getElementById('analysisSelectAllBtn'),
     compareBtn: document.getElementById('analysisCompareBtn'),
+    aiBtn: document.getElementById('analysisAiBtn'),
     importExcelBtn: document.getElementById('analysisImportExcelBtn'),
     exportJsonBtn: document.getElementById('analysisExportJsonBtn'),
     mobileActionToggle: document.getElementById('analysisMobileActionToggle'),
     mobileActionMenu: document.getElementById('analysisMobileActionMenu'),
     exportReportBtn: document.getElementById('analysisExportReportBtn'),
     manageRangesBtn: document.getElementById('analysisManageRangesBtn'),
-    rangeWordInput: null,
+    rangeWordInput: document.getElementById('analysisRangeWordInput') as HTMLInputElement | null,
     excelInput: document.getElementById('analysisExcelInput'),
     importStatus: document.getElementById('analysisImportStatus'),
     panelCount: document.getElementById('analysisPanelCount'),
     footerTotal: document.getElementById('analysisFooterTotal'),
     selectionMeta: document.getElementById('analysisSelectionMeta'),
-    statusRow: document.getElementById('analysisSelectionMeta')?.closest('.analysis-status-row'),
     sortToggle: document.getElementById('analysisSortToggle'),
-  };
+  });
+  let refs: Partial<ReturnType<typeof readPageRefs>> = {};
+  let events: AbortController | null = null;
+  let activeRead: AbortController | null = null;
 
-  const state: any = {
+  const createState = () => ({
     data: null,
+    loaded: false,
     activeSheet: '',
     query: '',
     page: 1,
@@ -219,9 +225,8 @@ import {
     dataSource: 'default',
     sourceFileName: '',
     uploadStatusText: '读取中',
-    loadRequestId: 0,
-    loadingStartedAt: 0,
-  };
+  });
+  let state: any = createState();
 
   const escapeHtml = (value) => utils.escapeHtml(value);
 
@@ -238,86 +243,10 @@ import {
     console[tone === 'error' ? 'error' : 'log'](message);
   };
 
-  const ensureReportToolbar = () => {
-    if (!refs.exportJsonBtn?.parentElement) return;
-    const actionGroup = refs.exportJsonBtn.parentElement;
-
-    if (!refs.manageRangesBtn) {
-      const button = document.createElement('button');
-      button.className = 'analysis-toolbar-btn';
-      button.id = 'analysisManageRangesBtn';
-      button.type = 'button';
-      button.innerHTML = '<i class="ti ti-adjustments" aria-hidden="true"></i><span>检测范围</span>';
-      refs.exportJsonBtn.insertAdjacentElement('afterend', button);
-      refs.manageRangesBtn = button;
-    }
-
-    refs.rangeWordInput = document.getElementById('analysisRangeWordInput');
-    if (!refs.rangeWordInput) {
-      const input = document.createElement('input');
-      input.id = 'analysisRangeWordInput';
-      input.type = 'file';
-      input.accept = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      input.multiple = true;
-      input.hidden = true;
-      document.body.appendChild(input);
-      refs.rangeWordInput = input;
-    }
-
-    if (!refs.exportReportBtn) {
-      const button = document.createElement('button');
-      button.className = 'analysis-toolbar-btn analysis-toolbar-btn-primary';
-      button.id = 'analysisExportReportBtn';
-      button.type = 'button';
-      button.disabled = true;
-      button.innerHTML = '<i class="ti ti-package-export" aria-hidden="true"></i><span>导出报告</span>';
-      actionGroup.appendChild(button);
-      refs.exportReportBtn = button;
-    }
-  };
-
   const setMobileActionMenuOpen = (open) => {
     if (!refs.mobileActionToggle || !refs.mobileActionMenu) return;
     refs.mobileActionToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     refs.mobileActionMenu.classList.toggle('is-open', open);
-  };
-
-  const isMobileAnalysisLayout = () => window.matchMedia?.('(max-width: 980px)')?.matches || window.innerWidth <= 980;
-
-  const ensureMobileActionMenu = () => {
-    if (!refs.exportJsonBtn?.parentElement) return;
-
-    const sourceGroup = document.querySelector('[data-page-section="property-analysis"] .analysis-action-group');
-    if (!sourceGroup) return;
-    const mobileActionHost = isMobileAnalysisLayout() ? refs.statusRow || sourceGroup : sourceGroup;
-
-    if (!refs.mobileActionToggle) {
-      const button = document.createElement('button');
-      button.className = 'analysis-action-menu-toggle';
-      button.id = 'analysisMobileActionToggle';
-      button.type = 'button';
-      button.setAttribute('aria-expanded', 'false');
-      button.setAttribute('aria-controls', 'analysisMobileActionMenu');
-      button.innerHTML = '<i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><span>操作</span>';
-      mobileActionHost.appendChild(button);
-      refs.mobileActionToggle = button;
-    } else if (refs.mobileActionToggle.parentElement !== mobileActionHost) {
-      mobileActionHost.appendChild(refs.mobileActionToggle);
-    }
-
-    if (!refs.mobileActionMenu) {
-      const menu = document.createElement('div');
-      menu.className = 'analysis-action-menu';
-      menu.id = 'analysisMobileActionMenu';
-      mobileActionHost.appendChild(menu);
-      refs.mobileActionMenu = menu;
-    } else if (refs.mobileActionMenu.parentElement !== mobileActionHost) {
-      mobileActionHost.appendChild(refs.mobileActionMenu);
-    }
-
-    sourceGroup.querySelectorAll(':scope > .analysis-toolbar-btn').forEach((button) => {
-      refs.mobileActionMenu?.appendChild(button);
-    });
   };
 
   const normalizeRows = (value) => {
@@ -585,9 +514,9 @@ import {
     };
   };
 
-  const fetchPropertyData = async () => {
-    const payload = await cloudStorage.getPropertyData<any>();
-    if (!payload?.data) throw new Error('物性数据尚未配置');
+  const fetchPropertyData = async (signal: AbortSignal) => {
+    const payload = await cloudStorage.getPropertyData<any>(signal);
+    if (payload !== null && !payload?.data) throw new Error('物性数据格式错误');
     return payload;
   };
 
@@ -611,6 +540,7 @@ import {
     if (!refs.importStatus) return;
     const statusTone = getStatusTone(state.uploadStatusText, tone);
     refs.importStatus.textContent = state.uploadStatusText;
+    refs.importStatus.title = state.uploadStatusText;
     refs.importStatus.classList.toggle('is-loading', statusTone === 'loading');
     refs.importStatus.classList.toggle('is-success', statusTone === 'success');
     refs.importStatus.classList.toggle('is-error', statusTone === 'error');
@@ -2205,7 +2135,10 @@ import {
     }
   }
 
-  const hasRowsForSheet = (data, sheetName) => normalizeRows(data?.sheets?.raw?.[sheetName]).length > 0;
+  const hasRowsForSheet = (data, sheetName) => {
+    const rows = data?.sheets?.raw?.[sheetName];
+    return Array.isArray(rows) && rows.some((row) => row && typeof row === 'object' && !Array.isArray(row));
+  };
 
   const getSheetNames = (data) => {
     const sheetNames = Array.isArray(data?.project?.sheetNames) ? data.project.sheetNames : [];
@@ -2228,16 +2161,24 @@ import {
     sheetName === ALL_PROPERTY_SHEETS_KEY ? ALL_PROPERTY_SHEETS_LABEL : sheetName
   );
 
-  const getRowsForSheet = (sheetName) => {
+  // The imported workbook is immutable until setAnalysisData replaces it.
+  // Reuse normalized rows when filtering, counting tabs, or selecting a record.
+  const sheetRows = new Map<string, any[]>();
+  const getRowsForSheet = (sheetName): any[] => {
+    if (sheetRows.has(sheetName)) return sheetRows.get(sheetName);
     if (sheetName === ALL_PROPERTY_SHEETS_KEY) {
-      return getCombinedSheetNames(state.data).flatMap((name) => getRowsForSheet(name));
+      const combined = getCombinedSheetNames(state.data).flatMap((name) => getRowsForSheet(name));
+      sheetRows.set(sheetName, combined);
+      return combined;
     }
 
     const rows = normalizeRows(state.data?.sheets?.raw?.[sheetName]);
-    return rows.map((row, index) => ({
+    const keyedRows = rows.map((row, index) => ({
       ...row,
       __rowKey: `${sheetName}::${row.型号 || '未命名'}::${row.批次 || '无批次'}::${index}`,
     }));
+    sheetRows.set(sheetName, keyedRows);
+    return keyedRows;
   };
 
   const getSuggestionItems = () => {
@@ -2470,6 +2411,16 @@ import {
     ));
   };
 
+  const analyzeSelection = (fields?: string[]) => {
+    const items = getSheetNames(state.data).flatMap(sheet => (
+      getRowsForSheet(sheet).flatMap((row, index) => state.selectedKeys.has(row.__rowKey)
+        ? [{ sheet, index, model: String(row.型号 ?? '').trim() || String(row.牌号 ?? '').trim(),
+          batch: String(row.批次 ?? '').trim() || String(row.批号 ?? '').trim() }]
+        : [])
+    ));
+    if (items.length) void analyzeRecords({ kind: 'property', items, fields });
+  };
+
   const getModelTypeCount = (rows) => {
     const models = new Set();
     rows.forEach((row) => {
@@ -2480,23 +2431,35 @@ import {
   };
 
   const updateToolbarState = (filteredRows) => {
-    const selectedCount = getSelectedRowsForAllSheets().length;
+    const selectedCount = state.selectedKeys.size;
+    if (refs.aiBtn) {
+      refs.aiBtn.hidden = !selectedCount;
+      refs.aiBtn.setAttribute('aria-label', `AI 分析已选的 ${selectedCount} 条物性记录`);
+    }
     const allSelected = isAllFilteredSelected(filteredRows);
 
     if (refs.selectionMeta) {
       refs.selectionMeta.textContent = `已选 ${selectedCount} 条`;
+      refs.selectionMeta.hidden = !selectedCount;
+      refs.selectionMeta.title = '清除所有分类中的选择';
+      refs.selectionMeta.setAttribute('aria-label', `已选 ${selectedCount} 条，清除所有分类中的选择`);
     }
 
     if (refs.compareBtn) {
       refs.compareBtn.disabled = selectedCount < 2;
-      refs.compareBtn.classList.remove('is-active');
+      refs.compareBtn.classList.toggle('analysis-toolbar-btn-primary', selectedCount >= 2);
+      refs.compareBtn.title = selectedCount < 2 ? '选择至少两条记录进行对比' : `对比已选的 ${selectedCount} 条记录`;
       refs.compareBtn.querySelector('span').textContent = '对比';
     }
 
     if (refs.selectAllBtn) {
-      refs.selectAllBtn.classList.toggle('is-active', allSelected);
+      refs.selectAllBtn.disabled = !filteredRows.length;
+      refs.selectAllBtn.setAttribute('aria-pressed', String(allSelected));
+      refs.selectAllBtn.title = `${allSelected ? '取消全选' : '全选'}当前筛选的 ${filteredRows.length} 条记录（含其他页）`;
       refs.selectAllBtn.querySelector('span').textContent = allSelected ? '取消全选' : '全选';
     }
+    refs.importExcelBtn?.classList.toggle('analysis-toolbar-btn-primary', !selectedCount);
+    if (refs.sortToggle) refs.sortToggle.hidden = !filteredRows.length;
 
     if (refs.exportJsonBtn) {
       refs.exportJsonBtn.disabled = !state.data;
@@ -2504,6 +2467,8 @@ import {
 
     if (refs.exportReportBtn) {
       refs.exportReportBtn.disabled = selectedCount < 1;
+      refs.exportReportBtn.classList.toggle('analysis-toolbar-btn-primary', selectedCount === 1);
+      refs.exportReportBtn.title = selectedCount ? '导出所选记录的检测报告' : '选择记录后导出检测报告';
     }
 
     if (refs.importStatus) refs.importStatus.textContent = state.uploadStatusText;
@@ -2941,7 +2906,7 @@ import {
                 </button>
                 <div class="analysis-compare-param-panel" data-analysis-compare-param-panel hidden>
                   <div class="analysis-compare-param-head">
-                    <span>复制参数</span>
+                    <span>对比指标</span>
                     <div class="analysis-compare-param-tools">
                       <button type="button" data-analysis-compare-param-all>全选</button>
                       <button type="button" data-analysis-compare-param-clear>清空</button>
@@ -3086,17 +3051,13 @@ import {
       }
       const aiButton = target.closest('[data-analysis-compare-ai]');
       if (aiButton) {
-        const activeCols = getSelectedCompareColumns();
-        const colList = activeCols.slice(0, 12).map((col) => formatHeader(col)).join('、');
-        const rowSummaries = rows.slice(0, 10).map((row, idx) => {
-          const model = String(row['型号'] ?? row['牌号'] ?? '').trim();
-          const batch = String(row['批次'] ?? row['批号'] ?? '').trim();
-          const label = [model, batch].filter(Boolean).join(' / ') || `样品 ${idx + 1}`;
-          return `${idx + 1}. ${label}`;
-        }).join('；');
-        const prompt = `请对比分析以下 ${rows.length} 条物性记录（${rowSummaries}），重点对照 ${colList || '关键物性指标'} 的差异、异常值及适用场景建议；如有对应图谱也可一并核查。`;
+        const fields = getSelectedCompareColumns().filter(key => !['型号', '批次', '批号', '牌号'].includes(key));
+        if (!fields.length) {
+          App.notify?.warn?.('请在对比设置中至少选择一个分析指标。');
+          return;
+        }
         closeCompareDialog();
-        void openAiAnalysisWithPrompt(prompt);
+        analyzeSelection(fields);
         return;
       }
       const copyButton = target.closest('[data-analysis-compare-copy]');
@@ -3130,31 +3091,67 @@ import {
     }
   };
 
+  const sheetIllustration = `
+    <svg class="data-library-art" viewBox="0 0 180 128" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <ellipse cx="90" cy="113" rx="67" ry="6" fill="currentColor" stroke="none" opacity=".09"/>
+      <path d="M24 37h10m-5-5v10m122 22h8m-4-4v8M118 12h6m-3-3v6" opacity=".45"/>
+      <rect x="34" y="25" width="76" height="86" rx="9" transform="rotate(-9 72 68)" fill="var(--accent-soft)" stroke="var(--border-2)"/>
+      <rect x="46" y="14" width="78" height="95" rx="9" fill="var(--surface)"/>
+      <path d="M58 28h26" stroke-width="4"/>
+      <rect x="58" y="39" width="54" height="57" rx="4" fill="var(--accent-soft)" stroke="none"/>
+      <path d="M58 52h54M58 66h54M58 80h54M75 39v57M93 39v57" opacity=".25"/>
+      <path d="M58 43a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v9H58z" stroke="none" fill="currentColor" opacity=".22"/>
+      <path d="M63 59h7m-7 14h7m-7 15h7m10-29h8m-8 14h8" opacity=".65"/>
+      <path d="M115 50v19L96 99a8 8 0 0 0 7 12h44a8 8 0 0 0 7-12l-19-30V50" fill="var(--surface)" stroke-width="2.5"/>
+      <rect x="111" y="44" width="28" height="6" rx="3" fill="var(--accent-soft)"/>
+      <path d="M113 82c11-7 18 6 25 0l12 19q3 6-4 6h-42q-7 0-4-6z" stroke="none" fill="currentColor"/>
+      <path d="M117 94h.2m13 5h.2" stroke="var(--surface)" stroke-width="4"/>
+      <path d="M135 60h-6m8 7h-8" stroke-width="1.5"/>
+      <circle cx="134" cy="30" r="5" fill="var(--accent-soft)"/><circle cx="145" cy="19" r="2.5" opacity=".55"/>
+    </svg>`;
+
   const buildTable = (rows, columns) => {
     if (!rows.length || !columns.length) {
       const filtered = Boolean(state.query.trim() || state.compareOnly);
-      return `<div class="analysis-empty" role="status"><i class="ti ti-${filtered ? 'search' : 'file-spreadsheet'}" aria-hidden="true"></i><strong>${filtered ? '没有找到匹配数据' : '暂无物性数据'}</strong><p>${filtered ? '试试其他关键词，或清除筛选查看全部数据。' : '导入 Excel 文件，即可查看、筛选与对比材料数据。'}</p><button type="button" class="analysis-toolbar-btn analysis-toolbar-btn-primary" data-analysis-empty-action="${filtered ? 'reset' : 'import'}">${filtered ? '清除筛选' : '导入 Excel'}</button>${filtered ? '' : '<small class="analysis-empty-hint">支持 .xlsx / .xls 文件</small>'}</div>`;
+      const importable = canEdit();
+      return `
+        <div class="analysis-empty" role="status">
+          ${filtered ? '<i class="ti ti-search" aria-hidden="true"></i>' : sheetIllustration}
+          <strong>${filtered ? '没有找到匹配数据' : '暂无物性数据'}</strong>
+          <p>${filtered ? '换个型号或批次试试，也可以清除搜索条件。' : importable ? '导入材料测试记录，按型号和批次对比各项指标。' : '测试人员上传数据后，你可以在这里查看和对比。'}</p>
+          ${filtered || importable ? `<div class="data-library-actions">
+            <button type="button" class="analysis-toolbar-btn analysis-toolbar-btn-primary" data-analysis-empty-action="${filtered ? 'reset' : 'import'}">
+              <i class="ti ti-${filtered ? 'refresh' : 'upload'}" aria-hidden="true"></i>${filtered ? '清除筛选' : '导入 Excel'}
+            </button>
+            ${filtered ? '' : '<button type="button" class="analysis-toolbar-btn" data-analysis-empty-action="ranges"><i class="ti ti-adjustments" aria-hidden="true"></i>检测范围</button>'}
+          </div>` : ''}
+          ${!filtered && importable ? '<small class="analysis-empty-hint">支持 .xlsx / .xls 文件</small>' : ''}
+        </div>`;
     }
 
     return `
       <div class="analysis-table-shell">
         <div class="analysis-table-scroll">
-          <table class="analysis-table">
+          <table class="analysis-table" aria-label="物性数据">
             <thead>
               <tr>
-                ${columns.map((column) => `<th>${escapeHtml(formatHeader(column))}</th>`).join('')}
+                ${columns.map((column) => `<th scope="col">${escapeHtml(formatHeader(column))}</th>`).join('')}
               </tr>
             </thead>
             <tbody>
-              ${rows.map((row) => {
+              ${rows.map((row, index) => {
                 const selected = state.selectedKeys.has(row.__rowKey);
+                const identity = [row.型号, row.批次].filter(Boolean).join(' / ') || `第 ${index + 1} 条记录`;
                 return `
                 <tr class="${selected ? 'is-selected' : ''}" data-row-key="${escapeHtml(row.__rowKey)}" aria-selected="${selected ? 'true' : 'false'}">
-                  ${columns.map((column) => {
+                  ${columns.map((column, columnIndex) => {
                     const cell = getCellDisplay(row[column], column);
                     return `
                       <td title="${escapeHtml(cell.title)}">
-                        <div class="analysis-cell">${cell.html}</div>
+                        <div class="analysis-cell">
+                          ${columnIndex === 0 ? `<input type="checkbox" class="analysis-row-check" aria-label="选择 ${escapeHtml(identity)}" ${selected ? 'checked' : ''}>` : ''}
+                          ${cell.html}
+                        </div>
                       </td>
                     `;
                   }).join('')}
@@ -3222,31 +3219,32 @@ import {
   };
 
   const renderTabs = () => {
-    if (!refs.sheetTabs || !state.data) return;
+    if (!refs.sheetTabs) return;
 
     const sheetNames = getSheetNames(state.data);
     const names = sheetNames.length ? [ALL_PROPERTY_SHEETS_KEY, ...sheetNames] : [];
     const activeSheet = getActiveSheet(state.data);
-    const selectedCounts = new Map(names.map((name) => [
-      name,
-      getRowsForSheet(name).filter((row) => state.selectedKeys.has(row.__rowKey)).length,
-    ]));
+    const focusedTab = refs.sheetTabs.contains(document.activeElement);
 
     refs.sheetTabs.innerHTML = names.map((name) => {
-      const selectedCount = selectedCounts.get(name) || 0;
+      const selectedCount = state.selectedKeys.size
+        ? getRowsForSheet(name).filter((row) => state.selectedKeys.has(row.__rowKey)).length : 0;
       return `
         <button
           type="button"
           class="analysis-sheet-tab${name === activeSheet ? ' is-active' : ''}"
+          aria-pressed="${name === activeSheet}"
           data-sheet-name="${escapeHtml(name)}">
           <span>${escapeHtml(getSheetLabel(name).trim() || '未命名')}</span>
-          ${selectedCount ? `<span class="analysis-sheet-tab-count">${selectedCount}</span>` : ''}
+          ${selectedCount ? `<span class="analysis-sheet-tab-count" aria-label="已选 ${selectedCount} 条">${selectedCount}</span>` : ''}
         </button>
       `;
     }).join('');
+    if (focusedTab) refs.sheetTabs.querySelector<HTMLElement>('.is-active')?.focus();
   };
 
   const render = () => {
+    if (!state.loaded && !state.data) return;
     const { rows, filteredRows, columns, currentPage, totalPages } = getVisibleRows();
     const hasFilteredRows = filteredRows.length > 0;
 
@@ -3264,6 +3262,7 @@ import {
 
     if (refs.panel) {
       refs.panel.hidden = false;
+      refs.panel.closest('.analysis-page')?.classList.toggle('is-empty-library', !getSheetNames(state.data).length && !state.query.trim());
     }
 
     renderSortToggle();
@@ -3281,6 +3280,7 @@ import {
 
     const modelTypeCount = getModelTypeCount(filteredRows);
     const totalText = `共 ${filteredRows.length} 条 / ${modelTypeCount} 种型号`;
+    if (refs.panelCount) refs.panelCount.textContent = hasFilteredRows ? totalText : '';
     if (refs.footerTotal) refs.footerTotal.textContent = totalText;
     if (refs.pagination) refs.pagination.hidden = !hasFilteredRows || totalPages <= 1;
 
@@ -3313,7 +3313,9 @@ import {
   };
 
   const setAnalysisData = (data, options = {} as any) => {
+    sheetRows.clear();
     state.data = data;
+    state.loaded = true;
     state.dataSource = options.source || 'default';
     state.sourceFileName = options.fileName || data?.project?.file?.name || '';
     state.activeSheet = getActiveSheet(data);
@@ -3326,23 +3328,31 @@ import {
   };
 
   const importExcelFile = async (file) => {
-    if (!file || excelImporting) return;
+    const signal = events?.signal;
+    if (!signal || !file || excelImporting || !canEdit()) return;
 
     excelImporting = true;
     if (refs.importExcelBtn) refs.importExcelBtn.disabled = true;
+    const emptyImport = refs.tableWrap?.querySelector<HTMLButtonElement>('[data-analysis-empty-action="import"]');
+    if (emptyImport) emptyImport.disabled = true;
     const startedAt = performance.now();
     // Invalidate an older read so it cannot overwrite the newly imported workbook.
-    state.loadRequestId += 1;
+    activeRead?.abort();
+    activeRead = null;
     try {
       setUploadStatus('解析中');
       // Give the browser a chance to paint before synchronous Excel parsing.
       await new Promise((resolve) => window.setTimeout(resolve, 0));
+      if (signal.aborted) return;
       const parsed = await parseExcelWorkbook(file);
+      if (signal.aborted) return;
       const parsedAt = performance.now();
       setUploadStatus('保存数据中');
       const saved = await cloudStorage.putPropertyData(parsed, file, (percent) => {
+        if (signal.aborted) return;
         setUploadStatus(percent === 50 ? '备份原文件中' : '更新显示中');
       });
+      if (signal.aborted) return;
       if (!saved) throw new Error('数据保存或原文件备份失败，请重试');
       const savedAt = performance.now();
       setAnalysisData(parsed, { source: 'cloudflare', fileName: file.name });
@@ -3353,16 +3363,21 @@ import {
         totalMs: Math.round(performance.now() - startedAt),
       });
     } catch (error) {
+      if (signal.aborted) return;
       setUploadStatus(`同步失败：${error?.message || '文件格式错误'}`);
       console.error('[property-analysis] Failed to parse Excel:', error);
     } finally {
-      excelImporting = false;
-      if (refs.importExcelBtn) refs.importExcelBtn.disabled = false;
+      if (!signal.aborted) {
+        excelImporting = false;
+        if (refs.importExcelBtn) refs.importExcelBtn.disabled = false;
+        if (emptyImport) emptyImport.disabled = false;
+      }
     }
   };
 
   const importRangeWordFiles = async (fileList) => {
-    if (state.rangeWordImporting) return;
+    const signal = events?.signal;
+    if (!signal || state.rangeWordImporting || !canEdit()) return;
     const files = [...(fileList || [])].filter((file) => /\.docx$/i.test(file.name || ''));
     if (!files.length) {
       notify('请选择 .docx 格式的检测范围 Word 文档', 'warn', 'property-range-word-empty');
@@ -3386,9 +3401,11 @@ import {
           fileName: file.name,
         });
         const parsed = await parseRangeWordFile(file);
+        if (signal.aborted) return;
         imported.push(parsed);
         setUploadStatus(`解析Word范围 ${imported.length}/${files.length}`);
       } catch (error) {
+        if (signal.aborted) return;
         failed.push({ file: file.name, message: error?.message || '解析失败' });
         console.error('[property-analysis] Failed to parse range Word:', file.name, error);
       }
@@ -3469,31 +3486,37 @@ import {
     openCompareDialog();
   };
 
-  const loadData = async (options = {} as any) => {
-    const requestId = state.loadRequestId + 1;
-    state.loadRequestId = requestId;
-    state.loadingStartedAt = performance.now();
+  const loadData = async () => {
+    activeRead?.abort();
+    const request = new AbortController();
+    activeRead = request;
     const startedAt = performance.now();
     try {
       setUploadStatus('读取中', 'loading');
-      const payload = await fetchPropertyData();
-      if (requestId !== state.loadRequestId) return;
+      const payload = await fetchPropertyData(request.signal);
+      if (request.signal.aborted) return;
 
-      setAnalysisData(payload.data, {
+      setAnalysisData(payload?.data ?? null, {
         source: 'cloudflare',
-        fileName: payload.sourceFileName || '物性数据',
+        fileName: payload?.sourceFileName || '',
       });
       setUploadStatus(`读取成功 ${formatDuration(startedAt)}`, 'success');
     } catch (error) {
-      if (requestId !== state.loadRequestId) return;
+      if (request.signal.aborted) return;
+      sheetRows.clear();
       state.data = null;
+      state.loaded = false;
+      state.selectedKeys.clear();
+      refs.panel?.closest('.analysis-page')?.classList.remove('is-empty-library');
+      updateToolbarState([]);
+      if (refs.panelCount) refs.panelCount.textContent = '';
       state.dataSource = 'cloudflare';
       state.sourceFileName = '';
 
       if (refs.sheetTabs) refs.sheetTabs.innerHTML = '';
       if (refs.panel) refs.panel.hidden = false;
       if (refs.tableWrap) {
-        refs.tableWrap.innerHTML = '<div class="analysis-empty" role="alert"><i class="ti ti-cloud-data-connection" aria-hidden="true"></i><strong>暂时无法读取数据</strong><p>请检查网络与登录状态后重试。也可以使用上方「导入数据」添加 Excel 文件。</p><button type="button" class="analysis-toolbar-btn" data-analysis-empty-action="retry"><i class="ti ti-refresh" aria-hidden="true"></i>重新加载</button></div>';
+        refs.tableWrap.innerHTML = '<div class="analysis-empty" role="alert"><i class="ti ti-cloud-data-connection" aria-hidden="true"></i><strong>暂时无法读取数据</strong><p>请检查网络与登录状态后重试。</p><button type="button" class="analysis-toolbar-btn" data-analysis-empty-action="retry"><i class="ti ti-refresh" aria-hidden="true"></i>重新加载</button></div>';
       }
       if (refs.footerTotal) refs.footerTotal.textContent = '共 0 条';
       if (refs.selectionMeta) refs.selectionMeta.textContent = '已选 0 条';
@@ -3501,17 +3524,13 @@ import {
       if (refs.pagination) refs.pagination.hidden = true;
 
       console.error('[property-analysis] Failed to load data:', error);
+    } finally {
+      if (activeRead === request) activeRead = null;
     }
   };
 
   const ensureLoaded = () => {
-    if (excelImporting) return;
-    const isLoading = getStatusTone(state.uploadStatusText) === 'loading';
-    const hasData = Boolean(state.data);
-    const loadingFor = performance.now() - (state.loadingStartedAt || 0);
-    if (!hasData && (!isLoading || loadingFor > 8000)) {
-      loadData({ bustCache: true });
-    }
+    if (events && !state.loaded && !activeRead && !excelImporting) void loadData();
   };
 
   const disableNativeSearchAutocomplete = () => {
@@ -3524,10 +3543,22 @@ import {
     refs.searchInput.setAttribute('name', 'gjh-property-analysis-search');
   };
 
-  const bind = () => {
-    ensureReportToolbar();
-    ensureMobileActionMenu();
+  const bind = (signal: AbortSignal) => {
+    const options = { signal };
     disableNativeSearchAutocomplete();
+    const readOnly = !canEdit();
+    if (refs.importExcelBtn) {
+      refs.importExcelBtn.hidden = readOnly;
+      refs.importExcelBtn.disabled = false;
+    }
+    if (refs.manageRangesBtn) refs.manageRangesBtn.hidden = readOnly;
+    refs.mobileActionMenu?.classList.toggle('is-readonly', readOnly);
+    refs.selectionMeta?.addEventListener('click', () => {
+      state.selectedKeys.clear();
+      state.compareOnly = false;
+      render();
+      refs.searchInput?.focus({ preventScroll: true });
+    }, options);
 
     refs.sheetTabs?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-sheet-name]');
@@ -3539,7 +3570,7 @@ import {
       state.activeSheet = nextSheet;
       state.page = 1;
       render();
-    });
+    }, options);
 
     refs.searchInput?.addEventListener('input', (event) => {
       state.query = event.target.value || '';
@@ -3547,16 +3578,17 @@ import {
       state.suggestionIndex = -1;
       state.page = 1;
       render();
-    });
+    }, options);
 
     refs.searchInput?.addEventListener('focus', () => {
       state.suggestionOpen = true;
       state.searchSuggestions = getSuggestionItems();
       state.suggestionIndex = state.searchSuggestions.length ? 0 : -1;
       renderSuggestions();
-    });
+    }, options);
 
     refs.searchInput?.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (!state.suggestionOpen || !state.searchSuggestions.length) {
         return;
       }
@@ -3587,7 +3619,7 @@ import {
         state.suggestionIndex = -1;
         renderSuggestions();
       }
-    });
+    }, options);
 
     refs.searchMode?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-search-mode-toggle]');
@@ -3596,7 +3628,7 @@ import {
       state.searchMode = state.searchMode === 'fuzzy' ? 'exact' : 'fuzzy';
       state.page = 1;
       render();
-    });
+    }, options);
 
     refs.searchSuggest?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-suggest-value]');
@@ -3604,24 +3636,24 @@ import {
 
       const nextValue = button.getAttribute('data-suggest-value') || '';
       applySuggestionValue(nextValue);
-    });
+    }, options);
 
     refs.sortToggle?.addEventListener('click', () => {
       state.sort = state.sort === 'forward' ? 'backward' : 'forward';
       state.page = 1;
       render();
-    });
+    }, options);
 
     refs.prevPageBtn?.addEventListener('click', () => {
       if (state.page <= 1) return;
       state.page -= 1;
       render();
-    });
+    }, options);
 
     refs.nextPageBtn?.addEventListener('click', () => {
       state.page += 1;
       render();
-    });
+    }, options);
 
     refs.pageNumbers?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-page-number]');
@@ -3632,24 +3664,26 @@ import {
 
       state.page = nextPage;
       render();
-    });
+    }, options);
 
     refs.tableWrap?.addEventListener('click', (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const emptyAction = target.closest<HTMLButtonElement>('[data-analysis-empty-action]');
       if (emptyAction) {
-        if (emptyAction.dataset.analysisEmptyAction === 'import') document.getElementById('analysisImportExcelBtn')?.click();
+        if (emptyAction.dataset.analysisEmptyAction === 'import' && canEdit()) refs.importExcelBtn?.click();
+        else if (emptyAction.dataset.analysisEmptyAction === 'ranges' && canEdit()) openRangeManagerDialog();
         else if (emptyAction.dataset.analysisEmptyAction === 'reset') {
           state.query = '';
           state.compareOnly = false;
           state.page = 1;
           if (refs.searchInput) refs.searchInput.value = '';
           render();
-        } else {
+          refs.searchInput?.focus();
+        } else if (emptyAction.dataset.analysisEmptyAction === 'retry') {
           emptyAction.disabled = true;
           emptyAction.textContent = '正在重新加载…';
-          void loadData({ bustCache: true });
+          void loadData();
         }
         return;
       }
@@ -3681,40 +3715,45 @@ import {
         row.setAttribute('aria-selected', 'true');
       }
 
-      updateToolbarState(getVisibleRows().filteredRows);
+      const checkbox = row.querySelector<HTMLInputElement>('.analysis-row-check');
+      if (checkbox) checkbox.checked = state.selectedKeys.has(rowKey);
+      updateToolbarState(filterRows(getRowsForSheet(getActiveSheet(state.data))));
       renderTabs();
-    });
+    }, options);
 
-    refs.selectAllBtn?.addEventListener('click', toggleSelectAllFiltered);
-    refs.compareBtn?.addEventListener('click', toggleCompareMode);
-    refs.exportJsonBtn?.addEventListener('click', exportCurrentJson);
-    refs.manageRangesBtn?.addEventListener('click', () => openRangeManagerDialog());
-    refs.exportReportBtn?.addEventListener('click', openReportDialog);
+    refs.selectAllBtn?.addEventListener('click', toggleSelectAllFiltered, options);
+    refs.compareBtn?.addEventListener('click', toggleCompareMode, options);
+    refs.aiBtn?.addEventListener('click', () => analyzeSelection(), options);
+    refs.exportJsonBtn?.addEventListener('click', exportCurrentJson, options);
+    refs.manageRangesBtn?.addEventListener('click', () => {
+      if (canEdit()) openRangeManagerDialog();
+    }, options);
+    refs.exportReportBtn?.addEventListener('click', openReportDialog, options);
     refs.mobileActionToggle?.addEventListener('click', (event) => {
       event.stopPropagation();
       const isOpen = refs.mobileActionToggle?.getAttribute('aria-expanded') === 'true';
       setMobileActionMenuOpen(!isOpen);
-    });
+    }, options);
     refs.mobileActionMenu?.addEventListener('click', (event) => {
       if (event.target instanceof Element && event.target.closest('.analysis-toolbar-btn')) {
         setMobileActionMenuOpen(false);
       }
-    });
+    }, options);
     refs.importExcelBtn?.addEventListener('click', () => {
-      if (!refs.excelInput) return;
+      if (!canEdit() || !refs.excelInput) return;
       refs.excelInput.value = '';
       refs.excelInput.click();
-    });
+    }, options);
     refs.excelInput?.addEventListener('change', () => {
       const file = refs.excelInput?.files?.[0];
       importExcelFile(file);
       if (refs.excelInput) refs.excelInput.value = '';
-    });
+    }, options);
     refs.rangeWordInput?.addEventListener('change', () => {
       const files = refs.rangeWordInput?.files;
       importRangeWordFiles(files);
       if (refs.rangeWordInput) refs.rangeWordInput.value = '';
-    });
+    }, options);
 
     document.addEventListener('click', (event) => {
       const target = event.target;
@@ -3739,42 +3778,50 @@ import {
       state.suggestionOpen = false;
       state.suggestionIndex = -1;
       renderSuggestions();
-    });
+    }, options);
 
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') setMobileActionMenuOpen(false);
-    });
+      if (event.key === 'Escape' && refs.mobileActionToggle?.getAttribute('aria-expanded') === 'true') {
+        setMobileActionMenuOpen(false);
+        refs.mobileActionToggle.focus();
+      }
+    }, options);
 
     window.addEventListener('resize', () => {
-      ensureMobileActionMenu();
       setMobileActionMenuOpen(false);
       syncStickyColumns();
-    });
+    }, options);
 
     observeStickyColumns();
   };
 
-  const init = () => {
-    loadReportRanges();
-    bind();
-    const initialLoading = loadData();
-    // Warm the local parser after page initialization, before the user selects a file.
-    window.setTimeout(() => { void ensureXlsxLoaded().catch(() => {}); }, 1000);
-    window.setTimeout(() => {
-      if (document.querySelector('[data-page-section="property-analysis"]')?.classList.contains('active')) {
-        ensureLoaded();
-      }
-    }, 8500);
-    return initialLoading;
-  };
-
   const cleanup = () => {
+    events?.abort();
+    events = null;
+    activeRead?.abort();
+    activeRead = null;
     closeReportDialog();
     closeRangeManagerDialog();
     closeCompareDialog();
     setMobileActionMenuOpen(false);
     stickyColumnsObserver?.disconnect();
     stickyColumnsObserver = null;
+    refs = {};
+    sheetRows.clear();
+    state = createState();
+    excelImporting = false;
+  };
+
+  const init = () => {
+    if (events) cleanup();
+    refs = readPageRefs();
+    events = new AbortController();
+    loadReportRanges();
+    bind(events.signal);
+    // Warm the local parser only while this workspace is mounted.
+    const warmup = window.setTimeout(() => { void ensureXlsxLoaded().catch(() => {}); }, 1000);
+    events.signal.addEventListener('abort', () => window.clearTimeout(warmup), { once: true });
+    return loadData();
   };
 
   App.propertyAnalysis = {

@@ -1,13 +1,59 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloudStorage } from './cloud-storage';
-import { hydrateCloudBackedLocalStorage } from './cloud-sync';
+import { hydrateCloudBackedLocalStorage, removeCloudBackedLocalStorageItem, setCloudBackedLocalStorageItem } from './cloud-sync';
 import { CLOUD_LOCAL_STORAGE_KEYS } from './local-storage-keys';
 
-vi.mock('./cloud-storage', () => ({ cloudStorage: { getJsonBatch: vi.fn(), putJson: vi.fn() } }));
+vi.mock('./cloud-storage', () => ({ cloudStorage: { getJsonBatch: vi.fn(), putJson: vi.fn(), deleteJson: vi.fn() } }));
 afterEach(() => { localStorage.clear(); vi.resetAllMocks(); });
 
 describe('cloud hydration failure safety', () => {
+  it('keeps edits made while a login batch is in flight, including directly modified local values', async () => {
+    const office = 'gjh-office-records-v1', ash = 'gjh-ash-records-v1';
+    vi.mocked(cloudStorage.putJson).mockResolvedValue(true);
+    vi.mocked(cloudStorage.getJsonBatch).mockImplementation(async () => {
+      setCloudBackedLocalStorageItem(office, 'edited');
+      localStorage.setItem(ash, 'draft');
+      return { [office]: 'old', [ash]: null };
+    });
+    expect((await hydrateCloudBackedLocalStorage()).changedKeys).toEqual([]);
+    expect(localStorage.getItem(office)).toBe('edited');
+    expect(localStorage.getItem(ash)).toBe('draft');
+  });
+
+  it('orders writes and deletes to one key and reports only its latest status', async () => {
+    const key = 'gjh-office-records-v1';
+    const success = vi.fn(), failure = vi.fn();
+    window.addEventListener('gjh:cloud-sync-success', success);
+    window.addEventListener('gjh:cloud-sync-error', failure);
+    try {
+      let complete!: (ok: boolean) => void;
+      vi.mocked(cloudStorage.putJson).mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+      vi.mocked(cloudStorage.deleteJson).mockResolvedValue(true);
+      setCloudBackedLocalStorageItem(key, 'first');
+      removeCloudBackedLocalStorageItem(key);
+      await Promise.resolve();
+      expect(cloudStorage.putJson).toHaveBeenCalledWith(key, 'first');
+      expect(cloudStorage.deleteJson).not.toHaveBeenCalled();
+      vi.mocked(cloudStorage.getJsonBatch).mockResolvedValue({ [key]: 'old' });
+      await hydrateCloudBackedLocalStorage();
+      expect(localStorage.getItem(key)).toBeNull();
+      complete(false);
+      await vi.waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+      expect(cloudStorage.deleteJson).toHaveBeenCalledWith(key);
+      expect(success.mock.calls[0][0].detail).toEqual({ operation: 'delete', key });
+      expect(failure).not.toHaveBeenCalled();
+      vi.mocked(cloudStorage.putJson).mockRejectedValue(new Error('offline'));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      setCloudBackedLocalStorageItem(key, 'local');
+      await vi.waitFor(() => expect(failure).toHaveBeenCalledTimes(1));
+      expect(localStorage.getItem(key)).toBe('local');
+    } finally {
+      window.removeEventListener('gjh:cloud-sync-success', success);
+      window.removeEventListener('gjh:cloud-sync-error', failure);
+      vi.restoreAllMocks();
+    }
+  });
   it('hydrates all keys in one request while retaining empty-record policies', async () => {
     const values = Object.fromEntries(CLOUD_LOCAL_STORAGE_KEYS.map((key) => [key, null as unknown]));
     values['gjh-office-records-v1'] = '[{"id":"office-1"}]';

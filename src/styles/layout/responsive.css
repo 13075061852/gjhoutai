@@ -215,35 +215,6 @@
         border-radius:9px;
         font-size:12px;
       }
-      .shell.sidebar-open .sidebar-mobile-actions{
-        display:block;
-        padding:8px 10px 10px;
-        border-top:1px solid var(--border);
-        background:var(--surface);
-      }
-      .shell.sidebar-open .sidebar-mobile-actions .top-actions{
-        width:100%;
-        margin:0;
-        display:grid;
-        grid-template-columns:minmax(0,1fr) 34px;
-        gap:6px;
-        padding:6px;
-        border:1px solid var(--border);
-        border-radius:12px;
-        background:var(--surface-2);
-      }
-      .shell.sidebar-open .sidebar-mobile-actions .top-auth-menu,
-      .shell.sidebar-open .sidebar-mobile-actions .top-auth-trigger{
-        width:34px;
-        height:34px;
-        border-radius:9px;
-      }
-      .shell.sidebar-open .sidebar-mobile-actions .top-auth-panel{
-        left:auto;
-        right:-8px;
-        bottom:calc(100% + 10px);
-        top:auto;
-      }
       .shell.sidebar-open .sidebar-footer{
         display:flex;
         padding:8px 10px 10px;
@@ -620,8 +591,7 @@
   }
   html .shell .nav-item:hover{ background:var(--surface-2); }
   html .shell .nav-icon{ width:46px; height:46px; }
-  html .shell .sidebar-footer,
-  html .shell .sidebar-mobile-actions{ display:none; }
+  html .shell .sidebar-footer{ display:none; }
   html .shell .nav-item:focus-visible{ outline-offset:1px; }
 }
 

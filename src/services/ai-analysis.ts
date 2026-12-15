@@ -1,3 +1,4 @@
+import { isSpectrumReportPrompt, materialRequest, type MaterialContext } from '../utils/materialContext';
 /**
  * AI 分析（服务端 pi 内核）客户端。
  *
@@ -83,6 +84,10 @@ export type AiAttachment = {
 
 /** 工具名 → 中文说明，用于界面展示「正在读取…」。 */
 export const AI_TOOL_LABELS: Record<string, string> = {
+  analyze_material_properties: '核对原始物性与批次',
+  calculate_polymer_metrics: '复算材料指标',
+  read_inspection_report: '提取报告正文',
+  read_user_document: '读取附件正文',
   create_output_file: '生成文件',
   web_search: '联网搜索',
   url_context: '读取网页内容',
@@ -123,7 +128,7 @@ const parseFrame = (frame: string): AiRunEvent | null => {
 /** 发起一次分析运行，返回 runId；随后用 streamAiRun 订阅事件。 */
 export const startAiRun = async (
   prompt: string,
-  { threadId, signal, attachments, modelId, webSearch }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }>; modelId?: string; webSearch?: boolean } = {},
+  { threadId, signal, attachments, modelId, webSearch, materialContext }: { threadId?: string; signal?: AbortSignal; attachments?: Array<{ id: string }>; modelId?: string; webSearch?: boolean; materialContext?: MaterialContext } = {},
 ): Promise<AiRunInfo> => {
   const response = await fetchWithTimeout(buildUrl('/api/ai/runs'), {
     method: 'POST',
@@ -133,7 +138,9 @@ export const startAiRun = async (
       prompt,
       ...(threadId ? { threadId } : {}),
       ...(modelId ? { modelId } : {}),
-      ...(webSearch === false ? { webSearch: false } : {}),
+      ...(materialContext ? { materialContext: materialRequest(materialContext) } : {}),
+      ...(materialContext?.kind === 'spectrum' && isSpectrumReportPrompt(prompt) ? { spectrumReport: true } : {}),
+      ...(materialContext || webSearch === false ? { webSearch: false } : {}),
       ...(attachments?.length ? { attachments: attachments.map((item) => ({ id: item.id })) } : {}),
     }),
     signal,
@@ -260,7 +267,11 @@ export const streamAiRun = async (
 export const fetchAiHealth = async (signal?: AbortSignal) => {
   const response = await fetchWithTimeout(buildUrl('/api/ai/health'), { credentials: 'include', signal }, DEFAULT_FETCH_TIMEOUT_MS);
   if (!response.ok) return null;
-  return response.json() as Promise<{ ok: boolean; model: { ready: boolean; providerId: string; modelId: string; name?: string; input?: string[]; options?: AiModelOption[]; reason?: string } }>;
+  return response.json() as Promise<{
+    ok: boolean;
+    capabilities?: { materialContext?: number; documentText?: string[] };
+    model: { ready: boolean; providerId: string; modelId: string; name?: string; input?: string[]; options?: AiModelOption[]; reason?: string };
+  }>;
 };
 
 export async function submitAiProjectAction(id: string, threadId: string, operation: 'confirm' | 'cancel'): Promise<AiProjectAction> {
@@ -301,5 +312,6 @@ export const aiAnalysis = {
   health: fetchAiHealth,
   upload: uploadAiAttachment,
   resolveAssetUrl: resolveAiAssetUrl,
+  spectrumOriginalUrl: (id: string) => buildUrl('/api/blob/spectrum/' + encodeURIComponent(id) + '?format=original'),
   toolLabel: aiToolLabel,
 };

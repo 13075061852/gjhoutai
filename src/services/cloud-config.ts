@@ -10,21 +10,16 @@ const shouldSkipAdminConfigRequest = () => {
   return Boolean(department && department !== '系统管理员');
 };
 
-async function parseJson<T>(response: Response): Promise<T | null> {
-  if (!response.ok) return null;
-  return response.json() as Promise<T>;
-}
-
 export const cloudConfig = {
-  async get<T>(): Promise<T | null> {
-    if (shouldSkipAdminConfigRequest()) return null;
-    try {
-      const response = await fetchWithTimeout(buildUrl('/api/config'), { credentials: 'include' });
-      const payload = await parseJson<{ value: T | null }>(response);
-      return withoutRetiredSearchConfig(payload?.value ?? null);
-    } catch {
-      return null;
-    }
+  // A null result enables legacy migration. Only a confirmed empty server record is safe.
+  async get<T>(signal?: AbortSignal): Promise<T | null> {
+    if (shouldSkipAdminConfigRequest()) throw new Error('config_read_forbidden');
+    const response = await fetchWithTimeout(buildUrl('/api/config'), { credentials: 'include', cache: 'no-store', signal });
+    if (!response.ok) throw new Error(`config_read_failed_${response.status}`);
+    const payload = await response.json() as { value?: T | null } | null;
+    if (payload?.value === null) return null;
+    if (!payload?.value || typeof payload.value !== 'object' || Array.isArray(payload.value)) throw new Error('invalid_config_response');
+    return withoutRetiredSearchConfig(payload.value);
   },
 
   async put<T>(value: T): Promise<boolean> {

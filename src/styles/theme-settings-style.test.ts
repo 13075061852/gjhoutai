@@ -27,8 +27,7 @@ describe('theme settings styles', () => {
   });
 
   it('does not crop miniature theme previews with the old 40px swatch override', () => {
-    const refinements = readStyle('workspace-refinements.css');
-    expect(refinements).toContain('.theme-card-swatches { height: 110px; flex: 0 0 110px;');
+    expect(readStyle('theme-settings.css')).toContain('.theme-card-swatches { height: 110px; flex: 0 0 110px;');
     expect(readStyle('theme-settings.css')).toContain('.theme-preview .theme-preview-panel');
   });
   it('keeps the complete theme and font card layout in its own lazy stylesheet', () => {

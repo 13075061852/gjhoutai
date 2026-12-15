@@ -28,7 +28,8 @@ export const createOfficeUi = ({ App, utils, render }) => {
       clearSearchTimer();
       searchTimer = window.setTimeout(() => {
         searchTimer = undefined;
-        if (App.constants?.NAV_PAGE_KEY && localStorage.getItem(App.constants.NAV_PAGE_KEY) !== pageId) return;
+        const current = document.querySelector<HTMLElement>('.sidebar [aria-current="page"]')?.dataset.page;
+        if (current && current !== pageId) return;
         render(pageId);
         afterRender?.();
       }, 160);

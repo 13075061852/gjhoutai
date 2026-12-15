@@ -1,5 +1,6 @@
 ﻿import { getLegacyApp, getPublicApp } from '../core/app-context';
 import { setCloudBackedLocalStorageItem } from '../../services/cloud-sync';
+import { bindQuickNav } from './quick-nav';
 import { parseJsonOr } from '../../utils/json';
 import { ensureLegacyPageFeature, getLegacyPageFeature, isLegacyPageFeatureReady, preloadLegacyPageFeature } from '../bootstrap/feature-loader';
 import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
@@ -23,6 +24,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   let displayedPageId = '';
   let renderedBusinessPageId = '';
   let pageLoading: ReturnType<typeof showPageLoading> | null = null;
+  let interactions = new AbortController();
   let navigationBound = false;
   let navigationGlobalListenersBound = false;
   const DEFAULT_PAGE_ID = 'property-analysis';
@@ -162,7 +164,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       navItem.addEventListener('blur', scheduleCollapsedNavFlyoutClose);
     });
 
-    const currentPage = localStorage.getItem(constants.NAV_PAGE_KEY) || '';
+    const currentPage = currentPageId();
     const visibleRecentPages = getRecentPages().filter((pageId) => isPageVisible(pageId));
     saveRecentPages(visibleRecentPages);
     renderRecentPages(isPageVisible(currentPage) ? currentPage : '');
@@ -247,7 +249,12 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   const setMobileSidebarOpen = (open) => {
     if (!refs.shell) return;
     if (window.innerWidth > 720) open = false;
+    const wasOpen = isMobileSidebarOpen();
     refs.shell.classList.toggle('sidebar-open', Boolean(open));
+    const main = document.querySelector<HTMLElement>('.shell > .main');
+    if (main) main.inert = Boolean(open);
+    if (!wasOpen && open) document.querySelector<HTMLElement>('.sidebar .nav-item.active')?.focus();
+    if (wasOpen && !open && window.innerWidth <= 720) refs.mobileMenuBtn?.focus();
     removeCollapsedNavFlyout();
     updateMobileMenuToggle();
     if (window.innerWidth <= 720) updateSidebarToggle(!open);
@@ -270,6 +277,9 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   const isAvailablePageId = (pageId) => Boolean(
     pageId && Object.prototype.hasOwnProperty.call(constants.PAGE_DEFS || {}, pageId)
   );
+
+  const currentPageId = () => document.querySelector<HTMLElement>('.nav-item[aria-current="page"]')?.dataset.page
+    || displayedPageId || localStorage.getItem(constants.NAV_PAGE_KEY) || DEFAULT_PAGE_ID;
 
   const getRecentPages = () => {
     const parsed = parseJsonOr(localStorage.getItem(constants.NAV_RECENT_PAGES_KEY), []);
@@ -432,7 +442,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     }
 
     saveRenderedRecentPages();
-    const activePageId = localStorage.getItem(constants.NAV_PAGE_KEY) || '';
+    const activePageId = currentPageId();
     draggedVisitedPageId = '';
     cleanupVisitedDrag();
     renderRecentPages(activePageId);
@@ -531,7 +541,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       if (!draggedVisitedPageId || !visitedDragPlaceholder || visitedDragPlaceholder.parentNode) return;
       const nextEntry = getTopVisitedDropEntries().find((entry) => {
         const rect = entry.getBoundingClientRect();
-        return event.clientX < rect.left + rect.width / 2;
+        return event.clientY < rect.top + rect.height / 2;
       });
       animateTopVisitedReorder(() => {
         refs.topVisitedPages.insertBefore(visitedDragPlaceholder, nextEntry || null);
@@ -563,7 +573,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       if (!visitedDragPlaceholder?.parentNode) {
         const nextEntry = getTopVisitedDropEntries().find((entry) => {
           const rect = entry.getBoundingClientRect();
-          return event.clientX < rect.left + rect.width / 2;
+          return event.clientY < rect.top + rect.height / 2;
         });
         placeVisitedPlaceholder(nextEntry || null);
         return;
@@ -578,14 +588,14 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       if (!targetEntry) {
         const nextEntry = entries.find((entry) => {
           const rect = entry.getBoundingClientRect();
-          return event.clientX < rect.left + rect.width / 2;
+          return event.clientY < rect.top + rect.height / 2;
         });
         placeVisitedPlaceholder(nextEntry || null);
         return;
       }
 
       const targetRect = targetEntry.getBoundingClientRect();
-      const insertAfter = event.clientX > targetRect.left + targetRect.width / 2;
+      const insertAfter = event.clientY > targetRect.top + targetRect.height / 2;
       const referenceEntry = insertAfter ? targetEntry.nextSibling : targetEntry;
       placeVisitedPlaceholder(referenceEntry);
     });
@@ -599,18 +609,18 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     document.addEventListener('dragover', (event) => {
       if (!draggedVisitedPageId) return;
       event.preventDefault();
-    }, true);
+    }, { capture: true, signal: interactions.signal });
 
     document.addEventListener('drop', (event) => {
       if (!draggedVisitedPageId) return;
       if (refs.topVisitedPages?.contains(event.target)) return;
       event.preventDefault();
       finishVisitedDrag(false);
-    }, true);
+    }, { capture: true, signal: interactions.signal });
 
     document.addEventListener('dragend', () => {
       finishVisitedDrag(false);
-    }, true);
+    }, { capture: true, signal: interactions.signal });
   };
   const setActiveNavPage = (pageId) => {
     refs.navPageButtons.forEach((button) => {
@@ -643,6 +653,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     if (!isPageVisible(pageId)) pageId = getFallbackPageId();
     if (pageId === displayedPageId && !pageLoading && !options.force) return;
     const renderSeq = ++pageRenderSeq;
+    App.notify?.clear?.();
     const { scrollTop = true, trackRecent = true } = options;
     const content = document.querySelector<HTMLElement>('.content');
     const previousScrollTop = content?.scrollTop || 0;
@@ -718,20 +729,14 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     if (event.storageArea && event.storageArea !== localStorage) return;
 
     const key = event.key;
-    const currentPage = localStorage.getItem(constants.NAV_PAGE_KEY) || getFallbackPageId();
-
-    if (key === constants.NAV_PAGE_KEY || key === null) {
-      const nextPage = event.newValue || currentPage;
-      showPage(nextPage, { scrollTop: false, trackRecent: false });
-    }
-
+    // Other tabs share history, while each open tab keeps its own page and draft.
     if (key === NAV_GROUP_STATE_KEY || key === null) {
       restoreExpandedGroups();
       removeCollapsedNavFlyout();
     }
 
-    if (key === constants.NAV_RECENT_PAGES_KEY || key === constants.NAV_PAGE_KEY || key === null) {
-      renderRecentPages(localStorage.getItem(constants.NAV_PAGE_KEY) || currentPage);
+    if (key === constants.NAV_RECENT_PAGES_KEY || key === null) {
+      renderRecentPages(currentPageId());
     }
 
     if (key === constants.SIDEBAR_STATE_KEY || key === null) {
@@ -741,17 +746,11 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   };
 
   const handleNavigationKeydown = (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      refs.sidebarSearchInput?.focus();
-      refs.sidebarSearchInput?.select?.();
-      setMobileSidebarOpen(true);
-      return;
-    }
     if (event.key === 'Escape') {
-      if (document.activeElement === refs.sidebarSearchInput) {
-        refs.sidebarSearchInput.value = '';
-        refs.sidebarSearchInput.blur();
+      const history = document.querySelector<HTMLDetailsElement>('.workspace-history[open]');
+      if (history) {
+        history.open = false;
+        history.querySelector('summary')?.focus();
       }
       removeCollapsedNavFlyout();
       setMobileSidebarOpen(false);
@@ -759,6 +758,8 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   };
 
   const handleNavigationDocumentClick = (event) => {
+    const history = document.querySelector<HTMLDetailsElement>('.workspace-history[open]');
+    if (history && !history.contains(event.target)) history.open = false;
     const navButton = event.target.closest('.sidebar [data-page]');
     if (navButton) {
       const pageId = navButton.dataset.page || navButton.getAttribute('data-page') || '';
@@ -839,6 +840,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
     pageLoading = null;
     displayedPageId = '';
     renderedBusinessPageId = '';
+    interactions.abort();
     navigationBound = false;
     cleanupNavigationGlobals();
     cleanupVisitedDrag();
@@ -848,6 +850,8 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
   const bindNavigation = async () => {
     if (navigationBound) return;
     navigationBound = true;
+    interactions = new AbortController();
+    bindQuickNav(constants.PAGE_DEFS, isPageVisible, showPage, interactions.signal);
 
     if (refs.sidebarToggle) {
       refs.sidebarToggle.addEventListener('click', () => {
@@ -860,22 +864,6 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
         setCloudBackedLocalStorageItem(constants.SIDEBAR_STATE_KEY, collapsed ? '1' : '0');
         syncSidebarCollapsedAttr(Boolean(collapsed));
         updateSidebarToggle(Boolean(collapsed));
-      });
-    }
-
-    if (refs.sidebarSearch) {
-      refs.sidebarSearch.addEventListener('click', (event) => {
-        if (window.innerWidth <= 980) return;
-        if (!refs.shell?.classList.contains('sidebar-collapsed')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        refs.shell.classList.remove('sidebar-collapsed');
-        removeCollapsedNavFlyout();
-        setCloudBackedLocalStorageItem(constants.SIDEBAR_STATE_KEY, '0');
-        syncSidebarCollapsedAttr(false);
-        updateSidebarToggle(false);
-        PublicApp?.animations?.nextFrame?.(() => refs.sidebarSearchInput?.focus())
-          ?? requestAnimationFrame(() => refs.sidebarSearchInput?.focus());
       });
     }
 
@@ -929,7 +917,7 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
         const pageId = removeButton.getAttribute('data-remove-visited-page') || '';
         if (pageId) {
           removeRecentPage(pageId);
-          renderRecentPages(localStorage.getItem(constants.NAV_PAGE_KEY) || '');
+          renderRecentPages(currentPageId());
         }
         return;
       }
@@ -937,7 +925,14 @@ import { afterPagePaint, showPageLoading } from '../../utils/pageLoading';
       const button = event.target.closest('[data-visited-page]');
       if (!button) return;
       const pageId = button.getAttribute('data-visited-page') || '';
-      if (pageId && isPageVisible(pageId)) showPage(pageId, { trackRecent: false });
+      if (pageId && isPageVisible(pageId)) {
+        const history = button.closest('details');
+        if (history) {
+          history.open = false;
+          history.querySelector('summary')?.focus();
+        }
+        showPage(pageId, { trackRecent: false });
+      }
     });
 
     restoreExpandedGroups();

@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { observeContentLayout } from '../utils/contentLayout';
 import { legacyMarkup } from '../legacy/legacyMarkup';
 import { LOCAL_STORAGE_KEYS } from '../services/local-storage-keys';
+import { CURRENT_PAGE_IDS } from '../services/page-permissions';
 
 const NAV_PAGE_KEY = 'sidebar-active-page';
 const DEFAULT_PAGE_ID = 'property-analysis';
-const CURRENT_PAGE_IDS = new Set(['property-analysis', 'spectrum-analysis', 'inspection-reports', 'ai-analysis', 'office-records', 'ai-config', 'theme-settings']);
+const workspacePages = new Set<string>(CURRENT_PAGE_IDS);
 const TRUSTED_LEGACY_MARKUP = assertTrustedLegacyMarkup(legacyMarkup);
 const LEGACY_LOADING_MARKUP = `
   <div class="legacy-loading-state" role="status" aria-live="polite" aria-label="正在加载工作台">
@@ -14,14 +15,6 @@ const LEGACY_LOADING_MARKUP = `
     <span>正在同步数据与页面配置...</span>
   </div>
 `;
-const DIRECT_PAGE_SECTIONS = new Set([
-  'ai-config',
-  'property-analysis',
-  'spectrum-analysis',
-  'inspection-reports',
-  'ai-analysis',
-  'theme-settings',
-]);
 
 export function assertTrustedLegacyMarkup(markup: string) {
   if (/<script\b/i.test(markup) || /\son[a-z]+\s*=/i.test(markup) || /\bhref\s*=\s*["']?\s*javascript:/i.test(markup)) {
@@ -33,7 +26,7 @@ export function assertTrustedLegacyMarkup(markup: string) {
 function getInitialPageId() {
   try {
     const stored = localStorage.getItem(NAV_PAGE_KEY) || '';
-    return CURRENT_PAGE_IDS.has(stored) ? stored : DEFAULT_PAGE_ID;
+    return workspacePages.has(stored) ? stored : DEFAULT_PAGE_ID;
   } catch {
     return DEFAULT_PAGE_ID;
   }
@@ -50,7 +43,7 @@ function getInitialSidebarCollapsed() {
 
 export function getInitialLegacyMarkup(booting = true) {
   const pageId = getInitialPageId();
-  const sectionId = DIRECT_PAGE_SECTIONS.has(pageId) ? pageId : 'placeholder';
+  const sectionId = pageId === 'office-records' ? 'placeholder' : pageId;
   const sectionPattern = new RegExp(`(<section class="[^"]*\\bpage-section)([^"]*" data-page-section="${sectionId}")`);
   const shellClasses = [
     'shell',
@@ -73,9 +66,11 @@ export function getInitialLegacyMarkup(booting = true) {
 
 export function LegacyShell({ booting = true }: { booting?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
+  // Avatar updates must not rebuild the live workspace from newer storage values.
+  const markup = useMemo(() => ({ __html: getInitialLegacyMarkup(booting) }), [booting]);
   useLayoutEffect(() => {
     const main = root.current?.querySelector<HTMLElement>('.main');
     if (main) return observeContentLayout(main);
   }, [booting]);
-  return <div ref={root} dangerouslySetInnerHTML={{ __html: getInitialLegacyMarkup(booting) }} />;
+  return <div ref={root} dangerouslySetInnerHTML={markup} />;
 }

@@ -13,11 +13,12 @@ describe('canonical property toolbar geometry', () => {
     expect(css).toContain('.analysis-sheet-tab { --property-control-height: 32px;');
     expect(css).toMatch(/:is\(\.analysis-search-lg, \.analysis-toolbar-btn, \.analysis-sheet-tab, \.analysis-action-menu-toggle\) \{[^}]*height: var\(--property-control-height\);[^}]*min-height: var\(--property-control-height\);[^}]*max-height: var\(--property-control-height\);/);
   });
-  it('uses only one viewport layout switch, matching the runtime menu breakpoint', () => {
+  it('uses one CSS breakpoint without moving the menu at runtime', () => {
     const breakpoints: string[] = [];
     postcss.parse(css).walkAtRules('media', rule => { if (rule.params.includes('width')) breakpoints.push(rule.params); });
     expect(breakpoints).toEqual(['(max-width: 980px)']);
-    expect(feature).toContain("window.matchMedia?.('(max-width: 980px)')");
+    expect(feature).not.toContain('ensureMobileActionMenu');
+    expect(feature).not.toContain('mobileActionMenu?.appendChild');
     expect(css).toContain('clamp(80px, calc((100cqi - 280px) / 6), 96px)');
     expect(css).toContain('@container property-toolbar (max-width: 660px)');
     expect(css).toContain('clip-path: inset(50%)');
@@ -26,7 +27,9 @@ describe('canonical property toolbar geometry', () => {
   it('keeps search/actions on one desktop row and removes empty desktop slots', () => {
     expect(css).toContain('grid-template-columns: minmax(0, 1fr) auto;');
     expect(css).toContain('grid-template-columns: repeat(6, var(--property-action-width));');
-    expect(css).toMatch(/\.analysis-status-row,\s*html[^}]*\.analysis-selection-meta,\s*html[^}]*> input\[hidden\] \{ display: none;/);
+    expect(css).toContain('.analysis-action-menu.is-readonly');
+    expect(css).toContain('grid-template-columns: repeat(4, var(--property-action-width));');
+    expect(css).toContain('.analysis-filter-card > input[hidden] { display: none; }');
     expect(css).toMatch(/\.analysis-filter-bottom \{[^}]*flex-wrap: nowrap;[^}]*border-top: 0; padding-top: 0;/);
     expect(css).not.toContain('border-top: 1px');
     expect(css).toContain(':focus-visible');

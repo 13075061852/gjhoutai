@@ -2,7 +2,7 @@
 import '../../styles/pages/inspection-reports.css';
 import { cloudStorage } from '../../services/cloud-storage';
 import { mountInspectionReportPreview } from '../../utils/inspectionReportPreview';
-import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
+import { analyzeRecords } from '../../utils/aiEntry';
 
 (function () {
   'use strict';
@@ -12,11 +12,14 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 
   const { utils } = App;
   const PAGE_ID = 'inspection-reports';
+  const REPORT_LIMIT = 160;
+  const canEdit = () => App.permissions?.canCurrentUserEditPage?.(PAGE_ID) === true;
   const MAX_PDF_SIZE = 50 * 1024 * 1024;
 
   const state: any = {
     reports: [],
     loading: false,
+    loadFailed: false,
     uploading: false,
     search: '',
     activeReportId: '',
@@ -24,6 +27,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   const refs: any = {};
   let eventController: AbortController | null = null;
   let initialized = false;
+  let requestNumber = 0;
   let previewController: ReturnType<typeof mountInspectionReportPreview> | null = null;
 
   const getFreshRefs = () => {
@@ -31,7 +35,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
     refs.uploadBtn = document.getElementById('inspectionReportUploadBtn');
     refs.input = document.getElementById('inspectionReportInput');
     refs.searchInput = document.getElementById('inspectionReportSearchInput');
-    refs.refreshBtn = document.getElementById('inspectionReportRefreshBtn');
+    refs.count = document.getElementById('inspectionReportCount');
     refs.list = document.getElementById('inspectionReportList');
     refs.listView = document.querySelector('.inspection-report-list-view');
     refs.uploadStatus = document.getElementById('inspectionReportUploadStatus');
@@ -48,7 +52,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
     App.constants.PAGE_DEFS[PAGE_ID] = {
       title: '检测报告',
       eyebrow: '当前可用',
-      desc: '集中存放数据检测报告 PDF 文件，文件保存在 Cloudflare 云端，支持上传、检索、打开和删除。',
+      desc: '按名称、文件名或日期搜索检测报告，在线预览和下载 PDF 文件。',
     };
   };
 
@@ -62,8 +66,9 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
       <div class="inspection-report-shell">
         <div class="inspection-report-list-view">
           <div class="inspection-report-panel-head inspection-report-list-toolbar">
+            <strong class="inspection-report-library-title"><i class="ti ti-file-search" aria-hidden="true"></i>报告库</strong>
             <div class="inspection-report-search-bar">
-              <input class="inspection-report-search" id="inspectionReportSearchInput" type="search" placeholder="搜索报告名称、文件名..." aria-label="搜索检测报告" />
+              <input class="inspection-report-search" id="inspectionReportSearchInput" type="search" placeholder="搜索报告、文件名或日期" aria-label="搜索检测报告" />
             </div>
             <div class="inspection-report-actions">
               <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" id="inspectionReportUploadBtn" type="button">
@@ -73,15 +78,8 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
               <input id="inspectionReportInput" type="file" accept="application/pdf,.pdf" multiple hidden />
             </div>
           </div>
-          <div class="inspection-report-list" id="inspectionReportList">
-            <div class="inspection-report-empty">
-              <div class="inspection-report-empty-icon">
-                <i class="ti ti-file-type-pdf" aria-hidden="true"></i>
-              </div>
-              <strong>暂无检测报告</strong>
-              <span>点击「上传」按钮添加 PDF 文件</span>
-            </div>
-          </div>
+          <div class="inspection-report-count" id="inspectionReportCount" role="status"></div>
+          <div class="inspection-report-list" id="inspectionReportList"></div>
           <div class="inspection-report-drop-hint" aria-hidden="true">
             <div class="inspection-report-drop-card">
               <i class="ti ti-upload" aria-hidden="true"></i>
@@ -197,7 +195,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   const renderPreview = () => {
     const item = getActiveReport();
 
-    if (!item) {
+    if (!item || (isSmallScreen() && !refs.page?.classList.contains('is-previewing'))) {
       previewController?.clear();
       return;
     }
@@ -210,17 +208,53 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   const showPreview = () => {
     if (isSmallScreen()) {
       refs.page?.classList.add('is-previewing');
+      refs.backBtn?.focus();
     }
     renderPreview();
   };
 
   const showList = () => {
     refs.page?.classList.remove('is-previewing');
+    refs.list?.querySelector('[data-report-preview][aria-pressed="true"]')?.focus({ preventScroll: true });
+    renderPreview();
   };
+
+  const reportIllustration = `
+    <svg class="data-library-art" viewBox="0 0 180 128" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <ellipse cx="90" cy="113" rx="67" ry="6" fill="currentColor" stroke="none" opacity=".09"/>
+      <path d="M22 37h10m-5-5v10m117 3h8m-4-4v8M131 19h6m-3-3v6" opacity=".45"/>
+      <rect x="41" y="25" width="75" height="84" rx="8" transform="rotate(-10 79 67)" fill="var(--accent-soft)" stroke="var(--border-2)"/>
+      <path d="M61 14h46l20 20v67q0 8-8 8H61q-8 0-8-8V22q0-8 8-8Z" fill="var(--surface)"/>
+      <path d="M107 14v14q0 6 6 6h14" fill="var(--accent-soft)"/>
+      <path d="M65 29h21" stroke-width="4"/>
+      <path d="M65 41h33M65 54h49M65 65h49M65 76h25M65 87h21" opacity=".4"/>
+      <path d="M111 88l-7 24 11-5 6 8 6-19 8 19 5-8 11 4-11-26Z" fill="var(--accent-soft)"/>
+      <circle cx="126" cy="79" r="21" fill="currentColor"/>
+      <circle cx="126" cy="79" r="16" stroke="var(--on-accent)" stroke-width="1.5" opacity=".6"/>
+      <path d="m118 79 6 6 11-12" stroke="var(--on-accent)" stroke-width="3"/>
+    </svg>`;
 
   const renderReports = () => {
     if (!refs.list) return;
     const items = getFilteredReports();
+    const emptyLibrary = !state.reports.length;
+    refs.page?.classList.toggle('is-empty-library', emptyLibrary);
+    if (emptyLibrary) {
+      refs.page?.classList.remove('is-previewing');
+      state.search = '';
+      if (refs.searchInput) refs.searchInput.value = '';
+    }
+    if (refs.uploadBtn) refs.uploadBtn.disabled = state.loading || state.uploading || state.loadFailed;
+    if (refs.count) {
+      const scope = state.reports.length >= REPORT_LIMIT
+        ? `仅显示和搜索最近 ${REPORT_LIMIT} 份报告`
+        : `已加载 ${state.reports.length} 份报告`;
+      refs.count.textContent = emptyLibrary ? '' : state.search.trim() ? `匹配 ${items.length} 份 · ${scope}` : scope;
+      if (state.loadFailed && !emptyLibrary) {
+        refs.count.innerHTML = '刷新失败，保留上次结果<button type="button" data-report-reload>重试</button>';
+      }
+    }
+    refs.list.setAttribute('aria-busy', String(state.loading));
     if (state.loading && !state.reports.length) {
       refs.list.innerHTML = `
         <div class="inspection-report-empty">
@@ -228,24 +262,34 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
             <i class="ti ti-loader-2" aria-hidden="true"></i>
           </div>
           <strong>正在加载</strong>
-          <span>正在从云端获取检测报告...</span>
+          <span>正在获取检测报告…</span>
         </div>
       `;
       return;
     }
     if (!items.length) {
-      if (!state.reports.length) renderPreview();
+      previewController?.clear();
+      const failed = state.loadFailed && emptyLibrary;
+      const filtered = !emptyLibrary;
+      const description = failed ? '请检查网络和登录状态后重试。'
+        : filtered ? '试试其他关键词，或清除搜索条件。'
+        : canEdit() ? '拖入 PDF 文件，或选择多份检测报告批量上传。' : '测试人员上传报告后，你可以在这里预览和下载。';
       refs.list.innerHTML = `
-        <div class="inspection-report-empty">
-          <div class="inspection-report-empty-icon">
-            <i class="ti ti-${state.search ? 'search' : 'folder'}" aria-hidden="true"></i>
-          </div>
-          <strong>${state.search ? '未找到匹配结果' : '暂无检测报告'}</strong>
-          <span>${state.search ? '尝试使用其他关键词搜索' : '点击右上角上传按钮添加 PDF 文件'}</span>
+        <div class="inspection-report-empty" role="${failed ? 'alert' : 'status'}">
+          ${failed || filtered ? `<div class="inspection-report-empty-icon"><i class="ti ti-${failed ? 'cloud-data-connection' : 'search'}" aria-hidden="true"></i></div>` : reportIllustration}
+          <strong>${failed ? '暂时无法读取报告' : filtered ? '未找到匹配结果' : '暂无检测报告'}</strong>
+          <span>${description}</span>
+          ${failed || filtered || canEdit() ? `<div class="data-library-actions">
+            <button class="analysis-toolbar-btn analysis-toolbar-btn-primary" type="button" data-report-action="${failed ? 'retry' : filtered ? 'reset' : 'upload'}">
+              <i class="ti ti-${failed || filtered ? 'refresh' : 'upload'}" aria-hidden="true"></i>${failed ? '重新加载' : filtered ? '清除搜索' : '上传报告'}
+            </button>
+          </div>` : ''}
+          ${!failed && !filtered && canEdit() ? '<small>单份 PDF 最大 50 MB</small>' : ''}
         </div>
       `;
       return;
     }
+    if (!items.some((item) => item.id === state.activeReportId)) state.activeReportId = items[0].id;
     refs.list.innerHTML = items.map((item) => {
       const id = utils.escapeHtml(item.id || '');
       const title = utils.escapeHtml(getReportTitle(item));
@@ -261,19 +305,19 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
             </div>
             ${fileNameHtml}
             ${notes ? `<p>${utils.escapeHtml(notes)}</p>` : ''}
-            <div class="inspection-report-meta">
-              <span>${utils.escapeHtml(formatFileSize(item.file_size))}</span>
-              <span title="${utils.escapeHtml(formatDate(item.created_at))}">${utils.escapeHtml(formatDate(item.created_at).split(' ')[0])}</span>
-            </div>
           </button>
+          <div class="inspection-report-meta">
+            <span>${utils.escapeHtml(formatFileSize(item.file_size))}</span>
+            <span title="${utils.escapeHtml(formatDate(item.created_at))}">${utils.escapeHtml(formatDate(item.created_at).split(' ')[0])}</span>
+          </div>
           <div class="inspection-report-card-actions">
-            <button class="analysis-toolbar-btn inspection-report-ai" type="button" data-report-ai="${id}" title="发送到 AI 分析" aria-label="AI 分析报告：${title}">
-              <i class="ti ti-brain" aria-hidden="true"></i>
+            <button class="material-entry inspection-report-ai" type="button" data-report-ai="${id}" title="AI 解读报告正文" aria-label="AI 分析报告：${title}">
+              <i class="ti ti-brain" aria-hidden="true"></i>AI 解读
             </button>
             <button class="analysis-toolbar-btn inspection-report-download" type="button" data-report-download="${id}" title="下载报告" aria-label="下载报告：${title}">
               <i class="ti ti-download" aria-hidden="true"></i>
             </button>
-            <button class="analysis-toolbar-btn inspection-report-delete" type="button" data-report-delete="${id}" title="删除报告" aria-label="删除报告：${title}">
+            <button class="analysis-toolbar-btn inspection-report-delete" type="button" data-report-delete="${id}" title="删除报告" aria-label="删除报告：${title}" ${canEdit() ? '' : 'hidden'}>
               <i class="ti ti-trash" aria-hidden="true"></i>
             </button>
           </div>
@@ -284,10 +328,14 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   };
 
   const refreshReports = async () => {
+    const current = ++requestNumber;
     state.loading = true;
+    state.loadFailed = false;
     renderReports();
-    const items = await cloudStorage.listInspectionReports(160);
-    state.reports = Array.isArray(items) ? items : [];
+    const items = await cloudStorage.listInspectionReports(REPORT_LIMIT).catch(() => null);
+    if (current !== requestNumber) return;
+    state.loadFailed = !Array.isArray(items);
+    if (!state.loadFailed) state.reports = items;
     if (state.activeReportId && !state.reports.some((item) => item.id === state.activeReportId)) {
       state.activeReportId = '';
     }
@@ -296,9 +344,6 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
     }
     state.loading = false;
     renderReports();
-    if (!Array.isArray(items)) {
-      App.notify?.warn?.('检测报告列表读取失败。', { key: 'inspection-report-list-failed' });
-    }
   };
 
   const normalizeTitle = (fileName) => String(fileName || '检测报告').replace(/\.pdf$/i, '').trim() || '检测报告';
@@ -340,6 +385,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   };
 
   const uploadFiles = async (files) => {
+    if (!canEdit() || state.loading || state.loadFailed) return;
     if (state.uploading) {
       App.notify?.warn?.('检测报告正在上传，请稍后再试。', { key: 'inspection-report-uploading' });
       return;
@@ -355,6 +401,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
 
     state.uploading = true;
     refs.uploadBtn?.setAttribute('disabled', '');
+    refs.list?.querySelector('[data-report-action="upload"]')?.setAttribute('disabled', '');
     setUploadProgress({ current: 0, total: pdfFiles.length });
     const duplicateFiles = pdfFiles.filter((file) => findReportWithSameName(file.name));
     const shouldOverwriteDuplicates = duplicateFiles.length
@@ -391,6 +438,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
         })();
       if (saved) {
         successCount += 1;
+        if (existingReport && state.activeReportId === savedReportId) previewController?.clear();
         if (!existingReport) {
           state.reports.push({ id: savedReportId, title, file_name: file.name });
         }
@@ -402,7 +450,9 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
     setUploadProgress();
     if (successCount) {
       const skippedText = skippedCount ? `，已取消 ${skippedCount} 份` : '';
-      App.notify?.success?.(`已保存 ${successCount} 份检测报告${skippedText}。`, { key: 'inspection-report-uploaded' });
+      const failedCount = pdfFiles.length - skippedCount - successCount;
+      if (failedCount) App.notify?.warn?.(`已保存 ${successCount} 份，${failedCount} 份上传失败${skippedText}。`, { key: 'inspection-report-partial' });
+      else App.notify?.success?.(`已保存 ${successCount} 份检测报告${skippedText}。`, { key: 'inspection-report-uploaded' });
       await refreshReports();
     } else if (skippedCount) {
       App.notify?.info?.(`已取消 ${skippedCount} 份检测报告。`, { key: 'inspection-report-upload-cancelled' });
@@ -414,10 +464,10 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   };
 
   const deleteReport = async (id) => {
-    if (!id) return;
+    if (!id || !canEdit()) return;
     const confirmed = await App.confirmDialog?.confirmDelete?.({
       title: '删除检测报告',
-      message: '确定删除这份检测报告？',
+      message: `确定删除「${getReportTitle(state.reports.find((item) => item.id === id))}」？`,
     });
     if (!confirmed) return;
     const ok = await cloudStorage.deleteInspectionReport(id);
@@ -426,10 +476,12 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
       return;
     }
     if (state.activeReportId === id) state.activeReportId = '';
+    const refill = state.reports.length >= REPORT_LIMIT;
     state.reports = state.reports.filter((item) => item.id !== id);
     if (!state.activeReportId && state.reports.length) state.activeReportId = state.reports[0].id || '';
     App.notify?.success?.('检测报告已删除。', { key: 'inspection-report-deleted' });
-    renderReports();
+    if (refill) await refreshReports();
+    else renderReports();
   };
 
   const isFileDragEvent = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
@@ -438,8 +490,17 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
     eventController?.abort();
     eventController = new AbortController();
     const options = { signal: eventController.signal };
-    refs.uploadBtn?.addEventListener('click', () => refs.input?.click(), options);
-    refs.refreshBtn?.addEventListener('click', refreshReports, options);
+    if (refs.uploadBtn) refs.uploadBtn.hidden = !canEdit();
+    refs.uploadBtn?.addEventListener('click', () => {
+      if (canEdit()) refs.input?.click();
+    }, options);
+    refs.count?.addEventListener('click', (event) => {
+      if (event.target.closest('[data-report-reload]')) void refreshReports();
+    }, options);
+    window.matchMedia('(max-width: 768px)').addEventListener('change', () => {
+      if (!isSmallScreen()) refs.page?.classList.remove('is-previewing');
+      if (getFilteredReports().length) renderPreview();
+    }, options);
     refs.backBtn?.addEventListener('click', showList, options);
     refs.previewStatus?.querySelector('[data-report-preview-retry]')?.addEventListener('click', () => {
       const item = getActiveReport();
@@ -454,18 +515,22 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
       refs.input.value = '';
     }, options);
     refs.list?.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-report-action]')?.dataset.reportAction;
+      if (action === 'retry') { void refreshReports(); return; }
+      if (action === 'upload') { refs.uploadBtn?.click(); return; }
+      if (action === 'reset') {
+        refs.searchInput.value = '';
+        state.search = '';
+        renderReports();
+        refs.searchInput.focus();
+        return;
+      }
       const aiButton = event.target.closest('[data-report-ai]');
       if (aiButton) {
         event.stopPropagation();
         const id = aiButton.dataset.reportAi || '';
-        const item = state.reports.find((report) => report.id === id) || getActiveReport();
-        if (item) {
-          const title = getReportTitle(item);
-          const date = formatDate(item.created_at).split(' ')[0];
-          const meta = [item.category || '', date].filter(Boolean).join(' · ');
-          const prompt = `请查询检测报告「${title}」（${meta || '平台检测报告'}）的元信息与关联型号数据，检索同型号在平台中的物性打版记录与图谱资料并汇总分析。`;
-          void openAiAnalysisWithPrompt(prompt);
-        }
+        const item = state.reports.find((report) => report.id === id);
+        if (item) void analyzeRecords({ kind: 'report', items: [{ id, title: getReportTitle(item) }] });
         return;
       }
       const deleteButton = event.target.closest('[data-report-delete]');
@@ -483,13 +548,20 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
       const previewButton = event.target.closest('[data-report-preview]');
       if (previewButton) {
         state.activeReportId = previewButton.dataset.reportPreview || '';
-        renderReports();
+        refs.list.querySelectorAll('[data-report-preview]').forEach((button) => {
+          button.setAttribute('aria-pressed', String(button === previewButton));
+          button.closest('.inspection-report-card')?.classList.toggle('is-active', button === previewButton);
+        });
         showPreview();
       }
     }, options);
     refs.listView?.addEventListener('dragover', (event) => {
       if (!isFileDragEvent(event)) return;
       event.preventDefault();
+      if (!canEdit() || state.loading || state.loadFailed) {
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+        return;
+      }
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
       refs.listView.classList.add('is-drag-over');
     }, options);
@@ -506,6 +578,7 @@ import { openAiAnalysisWithPrompt } from '../../utils/aiEntry';
   };
 
   const cleanup = () => {
+    requestNumber += 1;
     eventController?.abort();
     eventController = null;
     initialized = false;

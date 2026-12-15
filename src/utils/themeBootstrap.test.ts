@@ -14,7 +14,7 @@ describe('workspace theme bootstrap', () => {
   it('starts a new workspace with the data area prioritized', () => {
     applyInitialThemeState();
     expect(document.documentElement.dataset.assistantCollapsed).toBeUndefined();
-    expect(document.documentElement.dataset.colorTheme).toBe('workspace');
+    expect(document.documentElement.dataset.colorTheme).toBe('cobalt');
   });
 
   it('ignores the retired open-assistant state while preserving the chosen palette', () => {

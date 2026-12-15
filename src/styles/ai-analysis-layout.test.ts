@@ -40,7 +40,7 @@ describe('redesigned AI conversation layout', () => {
     expect(css).toContain('min-height: 34px');
     expect(css).toContain('font-size: 16px');
     expect(css).toContain('env(safe-area-inset-bottom)');
-    expect(legacyMarkup).toContain('placeholder="描述你想完成的任务…"');
+    expect(legacyMarkup).toContain('placeholder="描述材料、用途或检测异常…"');
     expect(legacyMarkup).toContain('aria-describedby="aiAnalysisInputHint"');
     expect(legacyMarkup).toContain('aria-label="发送问题"');
   });
@@ -58,7 +58,7 @@ describe('redesigned AI conversation layout', () => {
     expect(css).toMatch(/\.ai-analysis-compose-area\s*\{[^}]*flex: 0 0 auto/);
   });
   it('follows the reference with a quiet canvas, centred tasks and flat composer controls', () => {
-    expect(legacyMarkup).toContain('今天想完成什么？');
+    expect(legacyMarkup).toContain('塑料材料技术顾问');
     expect(legacyMarkup).not.toContain('从一个问题开始');
     expect(css).not.toContain('--ai-canvas');
     expect(css).toMatch(/\.ai-analysis-shell\s*\{[^}]*background: var\(--surface\)/);

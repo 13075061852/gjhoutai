@@ -1,5 +1,5 @@
 import { getLegacyApp } from '../core/app-context';
-// Configuration and resident assistant layout styles load from styles.css.
+// Configuration layout styles load from styles.css.
 import { cloudConfig } from '../../services/cloud-config';
 import { withoutRetiredSearchConfig } from '../../utils/retiredSearchConfig';
 import { DEEPSEEK_OFFICIAL_SNAPSHOT, fetchOfficialDeepSeekPricing, findOfficialModelPrice } from '../../services/model-pricing';
@@ -153,7 +153,7 @@ import { requestApimart } from '../../services/apimart-proxy';
             <i class="field-label-icon ti ti-photo-up" aria-hidden="true"></i>
             <span>图片上传策略</span>
           </div>
-          <span class="field-label-note">开启后自动上传对话所需图片；关闭后每次上传前需手动确认。</span>
+          <span class="field-label-note">关闭后，每次上传对话所需图片前需手动确认。</span>
         </div>
         <label class="image-upload-toggle">
           <input id="autoImageUpload" name="autoImageUpload" type="checkbox" checked />
@@ -211,6 +211,7 @@ import { requestApimart } from '../../services/apimart-proxy';
   };
 
   let stopDropdownPositioning: (() => void) | undefined;
+  let configEvents: AbortController | undefined;
 
   const mountApimartConfigSection = () => {
     if (!refs.aiConfigForm || document.getElementById('apimartConfigModule')) return;
@@ -225,6 +226,7 @@ import { requestApimart } from '../../services/apimart-proxy';
           <div>
             <div class="config-module-kicker">APIMart</div>
             <h2>图片与视频生成</h2>
+            <p class="config-module-description">为图片和视频分别选择 APIMart 默认模型。这里使用独立的密钥和额度。</p>
           </div>
         </div>
         <div class="apimart-module-actions">
@@ -306,8 +308,17 @@ import { requestApimart } from '../../services/apimart-proxy';
   const setStatus = (message, tone = 'success') => {
     if (!refs.configStatus) return;
     refs.configStatus.textContent = message;
-    refs.configStatus.classList.remove('success', 'warn');
-    refs.configStatus.classList.add(tone === 'warn' ? 'warn' : 'success');
+    refs.configStatus.classList.remove('success', 'warn', 'info');
+    refs.configStatus.classList.add(tone);
+  };
+
+  // Background catalogue refreshes must never overwrite save errors.
+  const setModelStatus = (message: string, tone = 'success') => {
+    const status = document.getElementById('modelSyncStatus');
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = !message;
+    status.classList.toggle('warn', tone === 'warn');
   };
 
   const getResolvedModel = () => {
@@ -954,13 +965,14 @@ import { requestApimart } from '../../services/apimart-proxy';
 
   const mountBalanceControl = () => {
     const actionBar = document.querySelector('.config-actions-panel');
-    const actionButtons = actionBar?.querySelector('.action-buttons');
+    const actionButtons = document.querySelector('.config-module-ai .config-module-head') || actionBar?.querySelector('.action-buttons');
     if (!actionBar || !actionButtons) return;
     if (!document.getElementById('readBalanceBtn')) {
       const button = document.createElement('button');
       button.className = 'ghost-btn outline-btn';
       button.id = 'readBalanceBtn';
       button.type = 'button';
+      button.title = '查询当前接入来源的余额';
       button.innerHTML = `
         <i class="ti ti-coins" aria-hidden="true"></i>
         <span class="balance-button-status" id="aiBalanceStatus">余额：未查询</span>
@@ -1046,7 +1058,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       ? 'is-balance-warn'
       : text.includes('正在')
         ? 'is-balance-loading'
-        : text.includes('本地') || text.includes('未查')
+        : text.includes('本地') || text.includes('未查') || text.includes('未配置') || text.includes('不支持')
           ? 'is-balance-idle'
           : 'is-balance-success';
     button?.classList.add(stateClass);
@@ -1146,7 +1158,7 @@ import { requestApimart } from '../../services/apimart-proxy';
   };
 
   const updateSavedState = (saved) => {
-    setStatus(saved ? '云端配置已同步' : '尚未保存配置', saved ? 'success' : 'warn');
+    setStatus(saved ? '云端配置已同步' : '保存后，各项设置将同步至云端', saved ? 'success' : 'info');
   };
 
   const saveLog = (entry) => {
@@ -1222,8 +1234,9 @@ import { requestApimart } from '../../services/apimart-proxy';
     return headers;
   };
 
-  const loadSavedConfig = async () => {
-    const remoteConfig = await cloudConfig.get();
+  const loadSavedConfig = async (signal?: AbortSignal) => {
+    const remoteConfig = await cloudConfig.get(signal);
+    if (signal?.aborted) return null;
     if (remoteConfig) {
       localStorage.removeItem(constants.CONFIG_STORAGE_KEY);
       return remoteConfig;
@@ -1231,11 +1244,9 @@ import { requestApimart } from '../../services/apimart-proxy';
     const legacyLocalConfig = utils.readJson(constants.CONFIG_STORAGE_KEY, null);
     if (!legacyLocalConfig) return null;
     const migrated = await cloudConfig.put(legacyLocalConfig);
-    if (migrated) {
-      localStorage.removeItem(constants.CONFIG_STORAGE_KEY);
-      return legacyLocalConfig;
-    }
-    return null;
+    if (!migrated) throw new Error('cloud_config_migration_failed');
+    localStorage.removeItem(constants.CONFIG_STORAGE_KEY);
+    return legacyLocalConfig;
   };
   const getUsdToCnyRate = () => usdToCny;
 
@@ -1468,8 +1479,9 @@ import { requestApimart } from '../../services/apimart-proxy';
     );
     const panelRect = panel.getBoundingClientRect();
     const activeRect = activeOption.getBoundingClientRect();
+    const searchHeight = panel.querySelector('.model-dropdown-search')?.offsetHeight || 0;
     const activeTop = (activeRect.top - panelRect.top) + panel.scrollTop;
-    const nextScrollTop = activeTop - ((panelViewportHeight - activeRect.height) / 2);
+    const nextScrollTop = activeTop - ((panelViewportHeight + searchHeight - activeRect.height) / 2);
     panel.scrollTop = Math.max(0, nextScrollTop);
   };
 
@@ -1479,6 +1491,7 @@ import { requestApimart } from '../../services/apimart-proxy';
     syncModelDropdown();
     setModelDropdownOpen(true);
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!refs.modelDropdown?.classList.contains('is-open')) return;
       refs.modelSelectPanel?.querySelector('.model-dropdown-search-input')?.focus({ preventScroll: true });
       scrollActiveModelIntoView();
     }));
@@ -1539,7 +1552,6 @@ import { requestApimart } from '../../services/apimart-proxy';
       .map(([provider, items]) => [provider, items.filter((option) => modelMatchesSearch(option, provider, searchQuery))])
       .filter(([, items]) => items.length);
     const resultCount = filteredGroups.reduce((count, [, items]) => count + items.length, 0);
-    const searchValue = utils.escapeHtml(modelSearchQuery);
     const resultsHtml = resultCount
       ? filteredGroups.map(([provider, items]) => {
       const rows = items.map((option) => {
@@ -1550,7 +1562,7 @@ import { requestApimart } from '../../services/apimart-proxy';
             class="model-dropdown-option${isActive ? ' is-active' : ''}"
             role="option"
             aria-selected="${isActive ? 'true' : 'false'}"
-            data-model-value="${option.value}">
+            data-model-value="${utils.escapeHtml(option.value)}">
             ${renderModelOptionContent(option)}
           </button>
         `;
@@ -1565,18 +1577,21 @@ import { requestApimart } from '../../services/apimart-proxy';
     }).join('')
       : '<div class="model-dropdown-empty">没有匹配的模型</div>';
 
-    refs.modelSelectPanel.innerHTML = `
+    // Preserve the focused input and its IME composition while filtering the list.
+    if (!refs.modelSelectPanel.querySelector('.model-dropdown-search-input')) refs.modelSelectPanel.innerHTML = `
       <label class="model-dropdown-search">
         <i class="ti ti-search" aria-hidden="true"></i>
         <input
           class="model-dropdown-search-input"
           type="search"
           placeholder="搜索模型或厂商"
-          aria-label="搜索模型"
-          value="${searchValue}">
+          aria-label="搜索模型">
       </label>
-      <div class="model-dropdown-results">${resultsHtml}</div>
+      <div class="model-dropdown-results"></div>
     `;
+    const searchInput = refs.modelSelectPanel.querySelector('.model-dropdown-search-input');
+    if (searchInput.value !== modelSearchQuery) searchInput.value = modelSearchQuery;
+    refs.modelSelectPanel.querySelector('.model-dropdown-results').innerHTML = resultsHtml;
   };
 
   const buildModelSelect = (models) => {
@@ -1739,7 +1754,7 @@ import { requestApimart } from '../../services/apimart-proxy';
     modelRequestController = controller;
 
     try {
-      setStatus(isLocal
+      setModelStatus(isLocal
         ? '正在加载 LM Studio 本地模型列表…'
         : isDeepSeek
           ? '正在加载 DeepSeek 模型列表…'
@@ -1842,7 +1857,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       if (!isLocal) {
         recordLoadedOpenRouterApiKey(config);
       }
-      setStatus(isLocal
+      setModelStatus(isLocal
         ? `已加载 LM Studio 本地模型列表：${models.length || 0} 项`
         : isDeepSeek
           ? `已加载 DeepSeek 模型列表：${models.length || 0} 项`
@@ -1858,7 +1873,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       if (isLocal) setLmStudioModelPlaceholder();
       if (isDeepSeek) setDeepSeekModelOptions(providerDrafts[PROVIDER_DEEPSEEK]?.modelChoice || DEFAULT_DEEPSEEK_MODEL);
       if (isSiliconFlow) setSiliconFlowModelOptions(providerDrafts[PROVIDER_SILICONFLOW]?.modelChoice || DEFAULT_SILICONFLOW_MODEL);
-      setStatus(isLocal
+      setModelStatus(isLocal
         ? `本地模型加载失败：请确认 LM Studio 已启动并加载模型（${error?.message || '未知错误'}）`
         : isDeepSeek
           ? `DeepSeek 模型加载失败：已保留内置模型选项（${error?.message || '未知错误'}）`
@@ -2110,17 +2125,21 @@ import { requestApimart } from '../../services/apimart-proxy';
   };
 
   const syncConfigBindings = () => {
-    document.querySelectorAll('.provider-segment').forEach((segment) => {
-      segment.addEventListener('click', (event) => {
-        const option = event.target.closest('.provider-option');
-        if (!option || !segment.contains(option)) return;
-        event.preventDefault();
-        const input = option.querySelector('input[name="aiProvider"]');
-        if (!input) return;
-        input.checked = true;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-    });
+    configEvents?.abort();
+    configEvents = new AbortController();
+    const { signal } = configEvents;
+    const save = refs.aiConfigForm?.querySelector('.save-btn') as HTMLButtonElement | null;
+    const saveLabel = save?.querySelector('span');
+    const indicator = document.getElementById('configDirty');
+    let revision = 0;
+    let saving = false;
+    const markChanged = (event: Event) => {
+      if (!(event.target as Element).matches('input[name], textarea[name], select[name]')) return;
+      revision++;
+      if (indicator) indicator.hidden = false;
+    };
+    refs.aiConfigForm?.addEventListener('input', markChanged, { signal });
+    refs.aiConfigForm?.addEventListener('change', markChanged, { signal });
 
     Array.from(document.querySelectorAll('input[name="aiProvider"]')).forEach((input) => {
       input.addEventListener('change', () => {
@@ -2132,11 +2151,12 @@ import { requestApimart } from '../../services/apimart-proxy';
         }
         storeActiveProviderDraft();
         applyProviderDraft(nextProvider);
-        fetchModels();
+        setModelStatus('');
+        if (isLmStudioProvider(nextProvider) || providerDrafts[nextProvider]?.apiKey) void fetchModels();
         if (!isLmStudioProvider(nextProvider) && providerDrafts[nextProvider]?.apiKey) {
           readBalance();
         }
-      });
+      }, { signal });
     });
 
     if (refs.modelSelect) {
@@ -2144,7 +2164,7 @@ import { requestApimart } from '../../services/apimart-proxy';
         syncModelState();
         storeActiveProviderDraft();
         syncPreview();
-      });
+      }, { signal });
     }
 
     [
@@ -2177,15 +2197,16 @@ import { requestApimart } from '../../services/apimart-proxy';
         syncProviderUi();
         storeActiveProviderDraft();
         syncPreview();
+        if (input === refs.openrouterApiKey || input === refs.openrouterBaseUrl) setModelStatus('');
         if (input === refs.openrouterApiKey) {
           refreshOpenRouterModelsAfterApiKeyUpdate();
         }
-      }));
+      }, { signal }));
 
     refs.temperature?.addEventListener('input', () => {
       syncTemperatureLabel();
       syncPreview();
-    });
+    }, { signal });
 
     refs.openrouterBaseUrl?.addEventListener('blur', () => {
       if (!isLmStudioProvider(getAiProvider())) return;
@@ -2193,11 +2214,11 @@ import { requestApimart } from '../../services/apimart-proxy';
       storeActiveProviderDraft();
       syncPreview();
       fetchModels();
-    });
+    }, { signal });
 
     [refs.streamEnabled, getAssistantBehaviorRefs().autoImageUpload, refs.jsonMode, refs.logEnabled]
       .filter(Boolean)
-      .forEach((input) => input.addEventListener('change', syncPreview));
+      .forEach((input) => input.addEventListener('change', syncPreview, { signal }));
 
     [getApimartRefs().imageModel, getApimartRefs().videoModel]
       .filter(Boolean)
@@ -2206,25 +2227,43 @@ import { requestApimart } from '../../services/apimart-proxy';
         if (apimartRefs.imageModelCustom) apimartRefs.imageModelCustom.hidden = apimartRefs.imageModel?.value !== 'custom';
         if (apimartRefs.videoModelCustom) apimartRefs.videoModelCustom.hidden = apimartRefs.videoModel?.value !== 'custom';
         syncPreview();
-      }));
+      }, { signal }));
 
     refs.aiConfigForm?.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (saving) return;
       const config = getFormConfig();
       const hasOssConfig = Boolean(config.ossBucket || config.ossEndpoint || config.ossObjectKey || config.ossAccessKeyId || config.ossAccessKeySecret);
       const hasApimartConfig = Boolean(config.apimartApiKey);
       if (!isLmStudioProvider(config.aiProvider) && !config.apiKey && !hasOssConfig && !hasApimartConfig) {
-        setStatus('请先填写模型 API 密钥、APIMart 密钥或 OSS 配置', 'warn');
-        App.notify?.warn?.('请先填写模型 API 密钥、APIMart 密钥或 OSS 配置', { key: 'config-save-missing-secret' });
+        setStatus('请先填写模型或 APIMart 密钥，或选择本地模型', 'warn');
         return;
       }
+      saving = true;
+      const savingRevision = revision;
+      if (save) save.disabled = true;
+      if (saveLabel) saveLabel.textContent = '正在保存…';
+      refs.aiConfigForm?.setAttribute('aria-busy', 'true');
       try {
         await persistConfig(config);
       } catch {
+        if (signal.aborted) return;
         setStatus('云端保存失败，请稍后重试', 'warn');
-        App.notify?.warn?.('云端保存失败，请稍后重试', { key: 'config-save-failed' });
+        return;
+      } finally {
+        saving = false;
+        if (!signal.aborted) {
+          if (save) save.disabled = false;
+          if (saveLabel) saveLabel.textContent = '保存配置';
+          refs.aiConfigForm?.removeAttribute('aria-busy');
+        }
+      }
+      if (signal.aborted) return;
+      if (revision !== savingRevision) {
+        setStatus('已保存上次提交的配置，后续更改尚未保存', 'warn');
         return;
       }
+      if (indicator) indicator.hidden = true;
       clearOpenRouterModelRefreshTimer();
       if (!isLmStudioProvider(config.aiProvider) && config.apiKey) {
         fetchModels();
@@ -2233,7 +2272,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       updateSavedState(true);
       syncPreview();
       App.notify?.success?.('配置已保存', { key: 'config-save' });
-    });
+    }, { signal });
 
     refs.apiKeyToggle?.addEventListener('click', () => {
       if (!refs.openrouterApiKey) return;
@@ -2244,7 +2283,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       );
       refs.apiKeyToggle.classList.toggle('is-visible', refs.openrouterApiKey.type === 'text');
       syncApiKeyToggleIcon();
-    });
+    }, { signal });
 
     refs.ossSecretToggle?.addEventListener('click', () => {
       if (!refs.ossAccessKeySecret) return;
@@ -2255,7 +2294,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       );
       refs.ossSecretToggle.classList.toggle('is-visible', refs.ossAccessKeySecret.type === 'text');
       syncOssSecretToggleIcon();
-    });
+    }, { signal });
 
     getApimartRefs().accessKeyToggle?.addEventListener('click', () => {
       const apimartRefs = getApimartRefs();
@@ -2267,7 +2306,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       );
       apimartRefs.accessKeyToggle.classList.toggle('is-visible', apimartRefs.accessKey.type === 'text');
       syncApimartKeyToggleIcon();
-    });
+    }, { signal });
 
     refs.modelSelectTrigger?.addEventListener('click', () => {
       const isOpen = refs.modelDropdown?.classList.contains('is-open');
@@ -2276,7 +2315,7 @@ import { requestApimart } from '../../services/apimart-proxy';
       } else {
         openModelDropdown();
       }
-    });
+    }, { signal });
 
     refs.modelSelectTrigger?.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
@@ -2285,20 +2324,15 @@ import { requestApimart } from '../../services/apimart-proxy';
       } else if (event.key === 'Escape') {
         closeModelDropdown();
       }
-    });
+    }, { signal });
 
     refs.modelSelectPanel?.addEventListener('input', (event) => {
       const searchInput = event.target.closest('.model-dropdown-search-input');
       if (!searchInput) return;
       modelSearchQuery = searchInput.value || '';
       syncModelDropdown();
-      requestAnimationFrame(() => {
-        const nextInput = refs.modelSelectPanel?.querySelector('.model-dropdown-search-input');
-        if (!nextInput) return;
-        nextInput.focus({ preventScroll: true });
-        nextInput.setSelectionRange(modelSearchQuery.length, modelSearchQuery.length);
-      });
-    });
+      refs.modelSelectPanel.scrollTop = 0;
+    }, { signal });
 
     refs.modelSelectPanel?.addEventListener('click', (event) => {
       const option = event.target.closest('[data-model-value]');
@@ -2308,34 +2342,49 @@ import { requestApimart } from '../../services/apimart-proxy';
       refs.modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
       closeModelDropdown();
       refs.modelSelectTrigger?.focus();
-    });
+    }, { signal });
 
     refs.modelSelectPanel?.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
+        event.preventDefault();
         closeModelDropdown();
         refs.modelSelectTrigger?.focus();
+        return;
       }
-    });
+      const search = refs.modelSelectPanel.querySelector('.model-dropdown-search-input');
+      if (event.key === 'Enter' && event.target === search) {
+        event.preventDefault();
+        refs.modelSelectPanel.querySelector('[data-model-value]')?.click();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const choices = [search, ...refs.modelSelectPanel.querySelectorAll('[data-model-value]')];
+        const index = choices.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
+        choices[(index + choices.length) % choices.length].focus();
+      }
+    }, { signal });
 
     document.addEventListener('click', (event) => {
       if (!refs.modelDropdown || refs.modelDropdown.contains(event.target)) return;
       closeModelDropdown();
-    });
+    }, { signal });
 
-    refs.loadModelsBtn?.addEventListener('click', fetchModels);
-    refs.importConfigBtn?.addEventListener('click', importConfig);
-    refs.exportConfigBtn?.addEventListener('click', exportConfig);
-    refs.testConfigBtn?.addEventListener('click', testConfig);
-    getBalanceRefs().button?.addEventListener('click', readBalance);
-    getApimartRefs().balanceButton?.addEventListener('click', readApimartBalance);
-    refs.clearConfigBtn?.addEventListener('click', clearConfig);
-    refs.copyConfigBtn?.addEventListener('click', copyConfig);
-    refs.syncPreviewBtn?.addEventListener('click', syncPreview);
+    refs.loadModelsBtn?.addEventListener('click', fetchModels, { signal });
+    refs.importConfigBtn?.addEventListener('click', importConfig, { signal });
+    refs.exportConfigBtn?.addEventListener('click', exportConfig, { signal });
+    refs.testConfigBtn?.addEventListener('click', testConfig, { signal });
+    getBalanceRefs().button?.addEventListener('click', readBalance, { signal });
+    getApimartRefs().balanceButton?.addEventListener('click', readApimartBalance, { signal });
+    refs.clearConfigBtn?.addEventListener('click', clearConfig, { signal });
+    refs.copyConfigBtn?.addEventListener('click', copyConfig, { signal });
+    refs.syncPreviewBtn?.addEventListener('click', syncPreview, { signal });
     refs.resetPreviewBtn?.addEventListener('click', () => {
       setFormConfig(constants.DEFAULT_CONFIG);
       syncPreview();
-    });
-    refs.refreshPreviewBtn?.addEventListener('click', syncPreview);
+    }, { signal });
+    refs.refreshPreviewBtn?.addEventListener('click', syncPreview, { signal });
     refs.copyEndpointBtn?.addEventListener('click', async () => {
       try {
         const endpoint = `${utils.normalizeBaseUrl(getFormConfig().baseUrl)}/chat/completions`;
@@ -2344,16 +2393,18 @@ import { requestApimart } from '../../services/apimart-proxy';
       } catch (error) {
         setStatus(`复制失败：${error?.message || '未知错误'}`, 'warn');
       }
-    });
+    }, { signal });
 
     refs.configFileInput?.addEventListener('change', (event) => {
       const file = event.target.files?.[0];
       if (file) handleConfigImport(file);
-    });
+    }, { signal });
+    return { signal };
   };
 
   const init = async () => {
     const configPage = document.querySelector('.ai-config');
+    configPage?.classList.remove('config-ready');
     if (configPage && !configPage.querySelector('.config-loading-shell')) {
       const loadingShell = document.createElement('div');
       loadingShell.className = 'config-loading-shell';
@@ -2374,9 +2425,16 @@ import { requestApimart } from '../../services/apimart-proxy';
     stopDropdownPositioning?.();
     if (refs.aiConfigForm) stopDropdownPositioning = watchConfigDropdowns(refs.aiConfigForm);
     App.customSelects?.enhanceAll?.();
-    syncConfigBindings();
+    const { signal } = syncConfigBindings();
 
-    const savedConfig = await loadSavedConfig();
+    // Let the shared page error state offer a retry. A failed read must never
+    // expose editable defaults or trigger migration of a stale local copy.
+    const savedConfig = await loadSavedConfig(signal).catch(error => {
+      if (signal.aborted) return null;
+      cleanup();
+      throw error;
+    });
+    if (signal.aborted) return;
     if (savedConfig) {
       setFormConfig(savedConfig);
       updateSavedState(true);
@@ -2395,10 +2453,8 @@ import { requestApimart } from '../../services/apimart-proxy';
     if (!isLmStudioProvider(initialConfig.aiProvider) && initialConfig.apiKey) {
       void readBalance();
       window.setTimeout(() => {
-        fetchModels();
+        if (!signal.aborted) fetchModels();
       }, 0);
-    } else {
-      setStatus('配置已加载；模型列表和实时汇率将在手动刷新时联网获取。', 'success');
     }
     window.clearInterval(modelSyncTimer);
     modelSyncTimer = window.setInterval(() => {
@@ -2409,6 +2465,8 @@ import { requestApimart } from '../../services/apimart-proxy';
   };
 
   const cleanup = () => {
+    configEvents?.abort();
+    configEvents = undefined;
     window.clearInterval(modelSyncTimer);
     modelRequestId += 1;
     modelRequestController?.abort();

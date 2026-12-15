@@ -4,7 +4,7 @@
  * 浏览器上传的附件存在服务端私有目录：
  * - 图片：转成 pi 的 ImageContent 直接交给模型（当前端点 deepseek-flash 支持 image 输入）；
  * - 文本类（txt/csv/json/md/log/tsv/xml）：按上限读取内容，拼进提问正文；
- * - 其它二进制（xlsx/pdf/docx…）：不能直接解析，只保留文件本身并明确告知模型/用户。
+ * - PDF、XLSX、DOCX 由运行时限量提取文字。其它二进制只登记文件信息。
  */
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';

@@ -56,33 +56,9 @@
 .shell .biz-office-page .biz-office-pagination .biz-formula-pagination-actions {flex-wrap:nowrap;justify-content:flex-end;align-items:center;gap:14px;width:auto;margin:0 0 0 auto;display:flex;}
 .shell .biz-office-page .biz-formula-page-size {font-weight:400;}
 
-/* ===== Details Dialog ===== */
-.shell .biz-office-page .biz-office-details-overlay {z-index:1000;background:var(--ui-dialog-backdrop);grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;display:grid;position:fixed;inset:0;}
-.shell .biz-office-page .biz-office-details-dialog {width:min(var(--office-record-dialog-width),100%);box-sizing:border-box;border:1px solid var(--border-2);background:var(--surface);border-radius:12px;flex-direction:column;min-width:0;max-width:100%;max-height:calc(100dvh - 40px);padding:0;display:flex;overflow:hidden;}
-.shell .biz-office-page .biz-office-details-head {justify-content:space-between;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;}
-.shell .biz-office-page .biz-office-details-head > div {min-width:0;}
-.shell .biz-office-page .biz-office-details-head span {display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:600;}
-.shell .biz-office-page .biz-office-details-head h2 {overflow-wrap:anywhere;margin:6px 0 0;color:var(--text);font-size:16px;font-weight:600;line-height:24px;}
-.shell .biz-office-page .biz-office-details-actions {flex:none;align-items:center;gap:8px;display:flex;}
-.shell .biz-office-page .biz-office-details-actions button {white-space:nowrap;}
-.shell .biz-office-page .biz-office-details-head button {border:1px solid var(--border);background:var(--surface);height:32px;color:var(--text-2);cursor:pointer;border-radius:7px;flex:none;padding:0 12px;font-size:12px;font-weight:500;transition:border-color .16s ease,background-color .16s ease,color .16s ease;}
-.shell .biz-office-page .biz-office-details-head button:hover {border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
-.shell .biz-office-page .biz-office-details-actions [aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}
-.shell .biz-office-page :is(.biz-office-details-overlay, .biz-office-modal)[popover] {box-sizing:border-box;background:transparent;border:0;border-radius:0;max-width:none;max-height:none;margin:0;}
-.shell .biz-office-page :is(.biz-office-details-overlay, .biz-office-modal)[popover]::backdrop {background:var(--ui-dialog-backdrop);}
-.shell .biz-office-page .biz-office-details-overlay.is-landscape {box-sizing:border-box;width:100dvw;height:100dvh;padding:12px;}
-.shell .biz-office-page .biz-office-details-overlay.is-landscape .biz-office-details-dialog {width:min(1120px,100%);height:100%;max-height:100%;}
-.shell .biz-office-page .biz-office-details-overlay.is-landscape .biz-office-details-head {flex:none;gap:10px;padding:10px 14px;}
-.shell .biz-office-page .biz-office-details-overlay.is-landscape .biz-office-details-head h2 {margin-top:2px;font-size:14px;line-height:20px;}
-.shell .biz-office-page .biz-office-details-overlay.is-landscape .biz-office-details-body {flex:1 1 0;padding:12px 14px 14px;}
-@media (orientation:portrait) {
-  .shell .biz-office-page .biz-office-details-overlay.is-landscape {width:100dvh;height:100dvw;padding:max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-top));inset:50% auto auto 50%;transform:translate(-50%,-50%)rotate(90deg);}
-}
-.shell .biz-office-page .biz-office-details-body {min-height:0;padding:16px 20px 20px;overflow:auto;}
-.shell .biz-office-page .biz-office-details-body .biz-office-table-summary {margin:0;}
-.shell .biz-office-page .biz-office-details-meta {color:var(--muted);margin:0 0 12px;font-size:12px;line-height:1.5;}
+/* Details dialog styles live in ./office-details-dialog.css. */
 .shell .biz-office-page .is-ash-details .biz-office-table-summary table {table-layout:fixed;width:100%;min-width:576px;}
-.shell .biz-office-page .is-ash-details .biz-office-table-summary :is(th, td) {border-right:1px solid var(--border);min-width:0;height:36px;padding:6px;font-size:12px;}
+.shell .biz-office-page .is-ash-details .biz-office-table-summary :is(th, td) {border-right:1px solid var(--border);min-width:0;height:38px;padding:7px 8px;font-size:12px;}
 .shell .biz-office-page .is-ash-details .biz-office-table-summary :is(th, td):first-child {width:48px;}
 .shell .biz-office-page .is-ash-details .biz-office-table-summary :is(th, td):last-child {border-right:0;}
 .shell .biz-office-page .biz-office-record-title {flex:1 1 0;min-width:0;}
@@ -192,10 +168,6 @@
   .shell .biz-office-page .biz-office-tabs {gap:4px;}
   .shell .biz-office-page .biz-office-tabs button {padding:0;font-size:13px;gap:4px;}
   .shell .biz-office-page .biz-office-tab-count {min-width:18px;padding:0 4px;font-size:11px;}
-  .shell .biz-office-page .biz-office-details-overlay {padding:12px;}
-  .shell .biz-office-page .biz-office-details-dialog {max-height:calc(100dvh - 24px);}
-  .shell .biz-office-page .biz-office-details-head {padding:12px;}
-  .shell .biz-office-page .biz-office-details-body {padding:12px;}
   .shell .biz-office-page .biz-office-modal .biz-inventory-dialog-head {padding:12px 14px;}
   .shell .biz-office-page .biz-office-modal .biz-office-form-grid, .shell .biz-office-page .biz-office-modal .biz-office-form-grid.is-ash-grid {grid-template-columns:minmax(0,1fr);gap:10px;padding-top:12px;}
   .shell .biz-office-page .biz-office-modal .biz-office-detail-tip {display:none;}

@@ -13,6 +13,7 @@
 @import url("./layout/topbar.css");
 @import url("./layout/page-transition.css");
 @import url("./pages/office-records.css");
+@import url("./pages/office-details-dialog.css");
 @import url("./pages/spectrum-preview.css");
 @import url("./pages/config-workspace.css");
 @import url("./pages/workspace-refinements.css");

@@ -1,7 +1,7 @@
 // @ts-expect-error Tests run in Node.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-const css=readFileSync(new URL('./pages/office-records.css',import.meta.url),'utf8');
+const css=readFileSync(new URL('./pages/office-records.css',import.meta.url),'utf8')+'\n'+readFileSync(new URL('./pages/office-details-dialog.css',import.meta.url),'utf8');
 const styles=readFileSync(new URL('./styles.css',import.meta.url),'utf8');
 const compact=(s:string)=>s.replace(/\s+/g,'').replace(/::(before|after)/g,':$1');
 function rule(selector:string,properties:Record<string,string>){

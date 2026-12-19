@@ -4,7 +4,6 @@ import { mountOfficeDetailsOverlay, toggleOfficeDetailsOrientation } from '../..
 import { addOfficeSortHandles, bindOfficeTableSort } from './office-table-sort';
 import '../../../styles/pages/office-records-base.css';
 import { getLegacyApp } from '../../core/app-context';
-import { analyzeRecords } from '../../../utils/aiEntry';
 import { LOCAL_STORAGE_KEYS } from '../../../services/local-storage-keys';
 import { approvalCount, calculateAshDerivedRow, formatAshNumber, hasDetail, nextRecordId, parseAshNumber } from './record-data';
 const officePageSizeOptions = [5, 10, 20, 50];
@@ -488,7 +487,6 @@ const renderOfficeRecordCard = (record) => {
             <span>·</span>
             <span>${rowCount} 条明细</span>
           </span>
-          <button class="material-entry" type="button" data-record-ai="office" data-record-id="${esc(record.id)}" aria-label="AI 分析记录 ${esc(record.id)}"><i class="ti ti-brain" aria-hidden="true"></i>AI 分析</button>
         </div>
       </article>
     `;
@@ -501,26 +499,30 @@ const renderOfficeDetails = () => {
     const officeRecord = !isAsh ? officeRecords.find((item) => item.id === officeDetailsId) : undefined;
     if (!ashRecord && !officeRecord) return '';
     const title = ashRecord ? ashRecord.name || '未填写名称' : officeRecord?.project || '未填写客户/项目';
-    const label = ashRecord ? '灰份记录' : getOfficeRecordLabel(officeRecord?.type);
-    const metaParts = ashRecord
-      ? [ashRecord.date || '--', ashRecord.batch].filter(Boolean)
-      : [officeRecord?.date || '', officeRecord?.target || ''].filter(Boolean);
+    const recordDate = ashRecord ? ashRecord.date || '' : officeRecord?.date || '';
+    const tableHtml = ashRecord ? renderAshMeasurementTable(ashRecord) : renderOfficeTableSummary(officeRecord);
     return `
       <div class="dialog-overlay biz-office-details-overlay" data-office-details-overlay>
         <section class="dialog-card biz-office-details-dialog${isAsh ? ' is-ash-details' : ''}" role="dialog" aria-modal="true" aria-labelledby="officeDetailsTitle">
           <header class="biz-office-details-head">
-            <div><span class="biz-office-details-type">${esc(label)}</span><h2 id="officeDetailsTitle">${esc(title)}</h2></div>
-            <div class="biz-office-details-actions">
-              <button type="button" data-office-details-ai aria-label="发送到 AI 分析"><i class="ti ti-brain" aria-hidden="true"></i> AI 分析</button>
-              <button type="button" data-office-details-orientation aria-pressed="false" aria-label="横向查看详细数据">横向查看</button>
-              <button type="button" data-office-details-close aria-label="关闭详细数据">关闭</button>
+            <div class="biz-office-details-head-main">
+              <h2 id="officeDetailsTitle">${esc(title)}</h2>
+              ${recordDate ? `<span class="biz-office-details-meta">${esc(recordDate)}</span>` : ''}
+            </div>
+            <div class="biz-office-details-head-actions">
+              <button type="button" class="biz-office-details-orient-btn" data-office-details-orientation aria-pressed="false" aria-label="横向查看详细数据">
+                <i class="ti ti-device-mobile" aria-hidden="true"></i>
+                <span>横向查看</span>
+              </button>
+              <button type="button" class="biz-office-details-close-icon" data-office-details-close aria-label="关闭详细数据">
+                <i class="ti ti-x" aria-hidden="true"></i>
+              </button>
             </div>
           </header>
           <div class="biz-office-details-body">
             <div data-office-error role="alert" hidden></div>
             ${syncBanner}
-            ${metaParts.length ? `<p class="biz-office-details-meta">${esc(metaParts.join(' · '))}</p>` : ''}
-            ${ashRecord ? renderAshMeasurementTable(ashRecord) : renderOfficeTableSummary(officeRecord)}
+            ${tableHtml}
           </div>
         </section>
       </div>`;
@@ -753,7 +755,6 @@ const renderAshRecordCard = (record) => {
             <span>·</span>
             <span>${filledRows.length} 条明细</span>
           </span>
-          <button class="material-entry" type="button" data-record-ai="ash" data-record-id="${esc(record.id)}" aria-label="AI 分析记录 ${esc(record.id)}"><i class="ti ti-brain" aria-hidden="true"></i>AI 分析</button>
         </div>
       </article>
     `;
@@ -1357,25 +1358,6 @@ if (officeRemoveRowButton && refs.businessPageContent.contains(officeRemoveRowBu
       const table = officeRemoveRowButton.closest('table');
       officeRemoveRowButton.closest('tr')?.remove();
       syncOfficeDetailTableControls(table);
-      return;
-    }
-    const detailsAi = event.target.closest('[data-office-details-ai], [data-record-ai]');
-    if (detailsAi) {
-      const kind = (detailsAi.dataset.recordAi || officeDetailsKind) === 'ash' ? 'ash' : 'office';
-      if (syncErrors.has(kind === 'ash' ? ASH_RECORD_STORAGE_KEY : OFFICE_RECORD_STORAGE_KEY)) {
-        App.notify?.warn?.('有记录尚未同步，请先重试同步再分析，避免读取旧数据。');
-        return;
-      }
-      const id = detailsAi.dataset.recordId || officeDetailsId;
-      const record = (kind === 'ash' ? ashRecords : officeRecords).find(item => item.id === id);
-      if (!record) return;
-      const title = ('name' in record ? [record.name, record.batch, record.date] : [record.project, record.date]).filter(Boolean).join(' · ');
-      if (officeDetailsId) {
-        officeDetailsId = '';
-        render('office-records');
-      }
-      const source = 'type' in record && record.type === 'coloring' ? 'coloring' : kind;
-      void analyzeRecords({ kind: source, items: [{ id, title, updatedAt: record.updatedAt }] });
       return;
     }
 const detailsOrientation = event.target.closest('[data-office-details-orientation]') as HTMLButtonElement | null;

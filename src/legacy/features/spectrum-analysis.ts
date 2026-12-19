@@ -12,6 +12,7 @@ import { removePreviewItem } from '../../utils/spectrumPreview';
 import { mountSpectrumPreviewZoom } from '../../utils/spectrumPreviewZoom';
 import { mountSpectrumPreviewRail } from '../../utils/spectrumPreviewRail';
 import { patchSpectrumPreviewDialog, revealActiveSpectrumThumb } from '../../utils/spectrumPreviewDom';
+import { matchesSpectrumQuery, normalizeSpectrumSearchMode } from '../../utils/spectrumSearch';
 import { createTaskQueue } from '../../utils/taskQueue';
 
 (function () {
@@ -41,6 +42,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
     selectedIds: new Set(),
     activeId: '',
     query: '',
+    searchMode: 'fuzzy',
     category: '全部',
     categoryOrder: [],
     tag: '全部',
@@ -79,6 +81,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   const initRefs = () => {
     ensureSpectrumModeButtons();
     refs.searchInput = document.getElementById('spectrumSearchInput');
+    refs.searchModeBtn = document.getElementById('spectrumSearchModeBtn');
     refs.uploadBtn = document.getElementById('spectrumUploadBtn');
     refs.uploadInput = document.getElementById('spectrumUploadInput');
     refs.importBtn = document.getElementById('spectrumImportBtn');
@@ -120,6 +123,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
       if (button) button.hidden = !canEdit();
     }
     syncModeButtons();
+    syncSearchModeButton();
   };
 
   const ensureExportCategoryPicker = () => {
@@ -447,6 +451,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
       ? saved.categoryOrder.map((item) => String(item || '')).filter(Boolean)
       : [];
     state.tag = String(saved.tag || '全部');
+    state.searchMode = normalizeSpectrumSearchMode(saved.searchMode);
   };
 
   const saveFilterState = () => {
@@ -454,6 +459,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
       category: state.category || '全部',
       categoryOrder: state.categoryOrder || [],
       tag: state.tag || '全部',
+      searchMode: normalizeSpectrumSearchMode(state.searchMode),
     });
   };
 
@@ -523,9 +529,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const matchesSearchAndMode = (item) => {
-    const query = state.query.trim().toLowerCase();
-    const text = [item.code, item.title, item.category, item.tags.join(' ')].filter(Boolean).join(' ').toLowerCase();
-    return (!query || text.includes(query))
+    return matchesSpectrumQuery(item, state.query, state.searchMode)
       && (state.mode === 'ALL' || item.spectrumType === state.mode);
   };
 
@@ -567,8 +571,21 @@ import { createTaskQueue } from '../../utils/taskQueue';
     });
   };
 
+  const syncSearchModeButton = () => {
+    if (!refs.searchModeBtn) return;
+    const exact = state.searchMode === 'exact';
+    refs.searchModeBtn.textContent = exact ? '精准查询' : '模糊查询';
+    refs.searchModeBtn.classList.toggle('is-exact', exact);
+    refs.searchModeBtn.setAttribute('aria-pressed', String(exact));
+    refs.searchModeBtn.setAttribute(
+      'aria-label',
+      exact ? '当前精准查询，点击切换为模糊查询' : '当前模糊查询，点击切换为精准查询',
+    );
+  };
+
   const captureFilterState = () => ({
     query: state.query || '',
+    searchMode: normalizeSpectrumSearchMode(state.searchMode),
     mode: state.mode || 'ALL',
     category: state.category || '全部',
     tag: state.tag || '全部',
@@ -577,11 +594,13 @@ import { createTaskQueue } from '../../utils/taskQueue';
   const restoreFilterState = (snapshot) => {
     if (!snapshot) return;
     state.query = snapshot.query || '';
+    state.searchMode = normalizeSpectrumSearchMode(snapshot.searchMode);
     state.mode = snapshot.mode || 'ALL';
     state.category = snapshot.category || '全部';
     state.tag = snapshot.tag || '全部';
     if (refs.searchInput) refs.searchInput.value = state.query;
     syncModeButtons();
+    syncSearchModeButton();
     saveFilterState();
   };
 
@@ -1010,10 +1029,13 @@ import { createTaskQueue } from '../../utils/taskQueue';
 
     if (!items.length) {
       const hasFilter = state.items.length > 0;
+      const isExactEmpty = hasFilter && state.searchMode === 'exact' && Boolean(state.query.trim());
       const emptyTitle = hasFilter ? '没有匹配的图谱' : '暂无图谱文件';
-      const emptyText = hasFilter
-        ? '试试其他关键词，或清除筛选查看全部图谱。'
-        : canEdit() ? '可拖入图谱图片，或批量导入 ZIP 图谱包。' : '测试人员上传图谱后，你可以在这里查看和对比。';
+      const emptyText = isExactEmpty
+        ? '当前为精准查询，仅匹配完整型号或批次词项，可切换模糊查询或清除筛选。'
+        : hasFilter
+          ? '试试其他关键词，或清除筛选查看全部图谱。'
+          : canEdit() ? '可拖入图谱图片，或批量导入 ZIP 图谱包。' : '测试人员上传图谱后，你可以在这里查看和对比。';
       refs.gallery.className = 'spectrum-gallery is-empty';
       refs.gallery.innerHTML = `
         <div class="spectrum-empty-state" role="status">
@@ -1021,7 +1043,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
           <div class="spectrum-empty-title">${utils.escapeHtml(emptyTitle)}</div>
           <div class="spectrum-empty-text">${utils.escapeHtml(emptyText)}</div>
           ${hasFilter || canEdit() ? `<div class="data-library-actions">
-            ${hasFilter ? '<button type="button" data-gallery-action="reset" class="analysis-toolbar-btn analysis-toolbar-btn-primary"><i class="ti ti-refresh" aria-hidden="true"></i>清除筛选</button>' : `
+            ${hasFilter ? `${isExactEmpty ? '<button type="button" data-gallery-action="switch-fuzzy" class="analysis-toolbar-btn">切换模糊查询</button>' : ''}<button type="button" data-gallery-action="reset" class="analysis-toolbar-btn analysis-toolbar-btn-primary"><i class="ti ti-refresh" aria-hidden="true"></i>清除筛选</button>` : `
               <button type="button" data-gallery-action="upload" class="analysis-toolbar-btn analysis-toolbar-btn-primary"><i class="ti ti-upload" aria-hidden="true"></i>上传图谱</button>
               <button type="button" data-gallery-action="import" class="analysis-toolbar-btn"><i class="ti ti-package-import" aria-hidden="true"></i>导入图谱包</button>`}
           </div>` : ''}
@@ -1292,6 +1314,7 @@ import { createTaskQueue } from '../../utils/taskQueue';
   };
 
   const render = () => {
+    syncSearchModeButton();
     renderFilters();
     renderGallery();
     renderDetail();
@@ -1984,6 +2007,13 @@ import { createTaskQueue } from '../../utils/taskQueue';
       render();
     });
 
+    refs.searchModeBtn?.addEventListener('click', () => {
+      state.searchMode = state.searchMode === 'exact' ? 'fuzzy' : 'exact';
+      syncSearchModeButton();
+      saveFilterState();
+      render();
+    });
+
     refs.modeButtons.forEach((button) => {
       button.addEventListener('click', () => {
         state.mode = button.getAttribute('data-spectrum-mode') || 'ALL';
@@ -2112,6 +2142,14 @@ import { createTaskQueue } from '../../utils/taskQueue';
     refs.gallery?.addEventListener('click', (event) => {
       const action = event.target.closest('[data-gallery-action]')?.dataset.galleryAction;
       if (action === 'retry') { void loadLibrary(); return; }
+      if (action === 'switch-fuzzy') {
+        state.searchMode = 'fuzzy';
+        syncSearchModeButton();
+        saveFilterState();
+        render();
+        refs.searchInput?.focus();
+        return;
+      }
       if (action === 'reset') {
         restoreFilterState({});
         if (refs.categorySearchInput) refs.categorySearchInput.value = '';

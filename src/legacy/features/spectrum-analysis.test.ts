@@ -71,3 +71,39 @@ it('resets chart filters without losing selections and shows readers a read-only
   expect(find('[data-spectrum-mode="ALL"]')?.getAttribute('aria-pressed')).toBe('true');
   expect(find('.spectrum-card')?.getAttribute('aria-pressed')).toBe('true');
 });
+
+it('toggles exact search mode to list only exact model batches and updates category counts', async () => {
+  vi.mocked(cloudStorage.getJsonBatch).mockResolvedValueOnce({
+    'gjh-spectrum-user-images-v2': [
+      { id: '1', title: '320G6-B1 A604202 DSC', category: '广俊', spectrumType: 'DSC', tags: ['320'] },
+      { id: '2', title: '320G6-B1 A512293 FTIR', category: '广俊', spectrumType: 'FTIR', tags: ['320'] },
+      { id: '3', title: '320G6-B1S A604201 FTIR', category: '广俊', spectrumType: 'FTIR', tags: ['320'] },
+      { id: '4', title: '320G6-B11 A604175 FTIR', category: '广俊', spectrumType: 'FTIR', tags: ['320'] },
+      { id: '5', title: '320G6-B16 A606055 DSC', category: '广俊', spectrumType: 'DSC', tags: ['320', 'PBT+PET'] },
+    ],
+  });
+  await window.GJHApp.spectrumAnalysis.init();
+
+  const input = find('#spectrumSearchInput') as HTMLInputElement;
+  const toggleBtn = find('#spectrumSearchModeBtn') as HTMLButtonElement;
+  expect(toggleBtn.textContent).toBe('模糊查询');
+  expect(toggleBtn.getAttribute('aria-pressed')).toBe('false');
+
+  input.value = '320G6-B1';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(document.querySelectorAll('.spectrum-card')).toHaveLength(5);
+
+  toggleBtn.click();
+  expect(toggleBtn.textContent).toBe('精准查询');
+  expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+  const exactTitles = [...document.querySelectorAll('.spectrum-card-title')].map((el) => el.textContent?.trim());
+  expect(exactTitles).toEqual(['320G6-B1 A512293 FTIR', '320G6-B1 A604202 DSC']);
+  expect(find('[data-spectrum-category="广俊"] em')?.textContent).toBe('2');
+
+  input.value = '320G6-B';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(document.querySelectorAll('.spectrum-card')).toHaveLength(0);
+  find('[data-gallery-action="switch-fuzzy"]')?.click();
+  expect(toggleBtn.textContent).toBe('模糊查询');
+  expect(document.querySelectorAll('.spectrum-card')).toHaveLength(5);
+});

@@ -237,6 +237,36 @@
     .spectrum-search input::placeholder{
       color:var(--muted-2);
     }
+    .spectrum-search-mode-btn{
+      flex:0 0 auto;
+      height:28px;
+      padding:0 8px;
+      border:1px solid transparent;
+      border-radius:6px;
+      background:transparent;
+      color:var(--muted);
+      font:inherit;
+      font-size:12px;
+      font-weight:600;
+      line-height:1;
+      white-space:nowrap;
+      cursor:pointer;
+      transition:background-color .16s ease, border-color .16s ease, color .16s ease;
+    }
+    .spectrum-search-mode-btn:hover{
+      background:var(--surface-2);
+      color:var(--text-2);
+    }
+    .spectrum-search-mode-btn.is-exact,
+    .spectrum-search-mode-btn[aria-pressed="true"]{
+      background:var(--accent-soft);
+      border-color:color-mix(in srgb, var(--accent) 34%, var(--border));
+      color:var(--accent);
+    }
+    .spectrum-search-mode-btn:focus-visible{
+      outline:2px solid var(--accent);
+      outline-offset:1px;
+    }
     .spectrum-search-divider{
       width:1px;
       height:20px;

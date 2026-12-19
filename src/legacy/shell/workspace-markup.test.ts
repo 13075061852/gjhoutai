@@ -40,16 +40,14 @@ describe('workspace presentation contracts', () => {
     expect(root.querySelector('.workspace-nav-caption[data-page], .workspace-footnote')).toBeNull();
   });
 
-  it('preserves account and responsive navigation without a second AI toggle', () => {
+  it('places account controls in the sidebar footer and keeps mobile navigation without quick nav or history', () => {
     const root = markupRoot(workspaceSidebarMarkup + workspaceTopbarMarkup);
-    ['aiConfigNav', 'sidebarToggle', 'mobileMenuBtn', 'topVisitedPages'].forEach(id => {
+    ['aiConfigNav', 'sidebarToggle', 'mobileMenuBtn', 'workspaceBreadcrumb'].forEach(id => {
       expect(root.querySelectorAll(`#${id}`)).toHaveLength(1);
     });
-    expect(root.querySelector('.top-actions > .icon-btn')?.getAttribute('aria-label')).toBe('账户');
-    expect(root.querySelector('.topbar .top-actions')).not.toBeNull();
-    expect(root.querySelector('.sidebar .top-actions')).toBeNull();
-    expect(root.querySelector('#quickNavTrigger')?.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(root.querySelector('dialog#quickNav [role="combobox"]')?.getAttribute('aria-controls')).toBe('quickNavResults');
+    expect(root.querySelector('.sidebar-footer .top-actions > .icon-btn')?.getAttribute('aria-label')).toBe('账户');
+    expect(root.querySelector('.topbar .top-actions')).toBeNull();
+    expect(root.querySelector('#quickNavTrigger, dialog#quickNav, .workspace-history, #topVisitedPages')).toBeNull();
   });
 
   it('removes the page introduction banner and places content directly after the topbar', () => {
@@ -60,7 +58,8 @@ describe('workspace presentation contracts', () => {
   });
 
   it('uses the existing SVG adapter for interface icons, without symbol stand-ins', () => {
-    expect(workspaceTopbarMarkup).toContain('ti ti-user');
+    expect(workspaceSidebarMarkup).toContain('ti ti-user');
+    expect(workspaceTopbarMarkup).toContain('ti ti-menu-2');
     expect(workspaceSidebarMarkup + workspaceTopbarMarkup).not.toMatch(/[✦▾★]/u);
     expect(() => assertTrustedLegacyMarkup(legacyMarkup)).not.toThrow();
   });

@@ -140,8 +140,9 @@
     display: flex; flex: 0 0 auto; width: 100%; height: auto; min-height: 0;
     align-items: center; gap: 8px; min-width: 0;
   }
-  .app .shell .spectrum-mobile-layout .spectrum-search { flex: 1 1 0; min-width: 0; height: 40px; padding-left: 10px; }
+  .app .shell .spectrum-mobile-layout .spectrum-search { flex: 1 1 0; min-width: 0; height: 40px; padding-left: 10px; gap: 6px; }
   .app .shell .spectrum-mobile-layout .spectrum-search input { min-width: 32px; font-size: 12px; padding: 0; }
+  .app .shell .spectrum-mobile-layout .spectrum-search-mode-btn { height: 26px; padding: 0 6px; font-size: 11px; }
   .app .shell .spectrum-mobile-layout .spectrum-mode-switch { flex: none; --spectrum-mode-item: 34px; }
   .app .shell .spectrum-mobile-layout .spectrum-mode-btn { width: 34px; padding: 0; font-size: 10px; }
   .app .shell .spectrum-mobile-layout .spectrum-toolbar-menu-toggle {
@@ -220,6 +221,7 @@
 @media (max-width: 380px) {
   .app .shell .spectrum-mobile-layout .spectrum-search > :is(.ti, .spectrum-search-divider) { display: none; }
   .app .shell .spectrum-mobile-layout .spectrum-search { gap: 2px; padding-inline: 6px 3px; }
+  .app .shell .spectrum-mobile-layout .spectrum-search-mode-btn { padding: 0 5px; font-size: 10px; }
   .app .shell .spectrum-mobile-layout .spectrum-mode-btn { width: 31px; }
 }
 @media (max-width: 340px) {

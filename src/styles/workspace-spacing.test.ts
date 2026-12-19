@@ -31,6 +31,8 @@ describe('workspace spacing contracts', () => {
 
   it('uses three real spectrum columns and animates the collapsed third track', () => {
     expect(css).toContain('grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) clamp(250px, 18vw, 320px)');
+    expect(css).toContain('transition: grid-template-columns var(--spectrum-detail-duration) var(--spectrum-detail-ease);');
+    expect(css).toContain('width: var(--spectrum-detail-width);');
     expect(css).toContain('.spectrum-detail-panel { grid-column: 3; padding: 0; visibility: visible; }');
     expect(css).toContain('.spectrum-workbench.is-detail-collapsed { grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) 0px; }');
     expect(css).not.toContain('.spectrum-workbench.is-detail-collapsed .spectrum-detail-panel { display: none; }');

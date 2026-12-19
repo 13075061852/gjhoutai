@@ -63,7 +63,7 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
     label.className = 'top-auth-label';
     label.textContent = displayName;
     const chevron = document.createElement('i');
-    chevron.className = 'ti ti-chevron-down';
+    chevron.className = 'ti ti-chevron-up';
     chevron.setAttribute('aria-hidden', 'true');
     accountButton.replaceChildren(createAccountAvatar(url), label, chevron);
   };
@@ -177,10 +177,44 @@ export function mountAccountMenu(options: MountAccountMenuOptions): MountedAccou
 
   menu.append(feedback, avatarButton, resetAvatarButton, divider, logoutButton, avatarInput);
 
+  const clearMenuPosition = () => {
+    menu.style.position = '';
+    menu.style.top = '';
+    menu.style.right = '';
+    menu.style.bottom = '';
+    menu.style.left = '';
+    menu.style.width = '';
+  };
+
+  const positionCollapsedMenu = () => {
+    const inCollapsedSidebar = Boolean(
+      accountWrap.closest('.sidebar')
+      && window.innerWidth > 980
+      && (document.documentElement.dataset.sidebarCollapsed === '1'
+        || document.getElementById('shell')?.classList.contains('sidebar-collapsed')),
+    );
+    if (!inCollapsedSidebar) {
+      clearMenuPosition();
+      return;
+    }
+    const rect = accountButton.getBoundingClientRect();
+    menu.style.position = 'fixed';
+    menu.style.top = 'auto';
+    menu.style.right = 'auto';
+    menu.style.left = `${Math.round(rect.right + 10)}px`;
+    menu.style.bottom = `${Math.max(12, Math.round(window.innerHeight - rect.bottom))}px`;
+    menu.style.width = '220px';
+  };
+
   const setOpen = (nextOpen: boolean) => {
     menu.hidden = !nextOpen;
     accountButton.setAttribute('aria-expanded', String(nextOpen));
-    if (!nextOpen) setFeedback('');
+    if (nextOpen) {
+      positionCollapsedMenu();
+    } else {
+      clearMenuPosition();
+      setFeedback('');
+    }
   };
 
   accountButton.addEventListener('click', () => {

@@ -282,10 +282,8 @@
     .nav-icon{ width:42px; height:44px; }
     .nav-icon .ti{
       font-size:19px;
-      transition:transform var(--mo-dur-base) var(--mo-ease-out), color var(--mo-dur-fast) linear;
+      transition:color var(--mo-dur-fast) var(--mo-ease-standard);
     }
-    .nav-item:hover .nav-icon .ti{ transform:scale(1.06); }
-    .nav-item.active .nav-icon .ti{ transform:scale(1.04); }
 
     /* ---- Sidebar footer ---- */
     .sidebar-footer{ padding:10px 12px 12px; }
@@ -352,5 +350,4 @@
     html[data-reduced-motion="1"] .sidebar-flyout--label{ animation:none; }
     @media (prefers-reduced-motion: reduce){
       .sidebar-flyout--label{ animation:none; }
-      .nav-item:hover .nav-icon .ti{ transform:none; }
     }

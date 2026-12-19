@@ -1,7 +1,7 @@
 /* Workspace presentation system. Scoped specificity intentionally survives
    lazy-loaded legacy page CSS; no layout/state classes are overridden globally. */
 .app .shell {
-  --workspace-page-pad: clamp(12px, 1.4vw, 20px);
+  --workspace-page-pad: 12px;
   --topbar: 64px;
   --workspace-radius: 12px;
   --popover-shadow: 0 12px 36px rgb(10 27 61 / 14%), 0 3px 8px rgb(10 27 61 / 5%);
@@ -45,7 +45,7 @@
 .app .shell .nav-item.active { color: var(--sidebar-active-text); background: var(--sidebar-active); border-color: transparent; box-shadow: none; }
 .app .shell .nav-item.active .nav-icon { color: var(--sidebar-active-icon); }
 .app .shell .nav-item.active::before { display: none; }
-.app .shell .sidebar-footer { padding: 14px 12px; border-color: var(--sidebar-border); background: transparent; }
+.app .shell .sidebar-footer { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-color: var(--sidebar-border); background: transparent; }
 .app .shell .sidebar-toggle { background: transparent; color: var(--sidebar-text); border-color: transparent; height: 42px; min-height: 42px; border-radius: 9px; font-size: 13px; }
 .app .shell .sidebar-toggle:hover { background: var(--sidebar-hover); }
 .app .shell .sidebar-toggle .toggle-icon { color: inherit; }
@@ -190,16 +190,56 @@
     align-items: center;
   }
   .app .shell .spectrum-workbench .spectrum-gallery-head { flex-wrap: nowrap; }
-  /* Collapsing keeps the third track and shrinks it to zero so the panel can animate. */
-  .app .shell .spectrum-workbench { grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) clamp(250px, 18vw, 320px); }
+  /* Collapsing keeps the third track and shrinks it smoothly like the sidebar rail. */
+  .app .shell .spectrum-workbench {
+    --spectrum-detail-duration: 280ms;
+    --spectrum-detail-ease: cubic-bezier(.4, 0, .2, 1);
+    --spectrum-detail-width: clamp(250px, 18vw, 320px);
+    grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) clamp(250px, 18vw, 320px);
+    transition: grid-template-columns var(--spectrum-detail-duration) var(--spectrum-detail-ease);
+  }
   .app .shell .spectrum-workbench.is-detail-collapsed { grid-template-columns: clamp(180px, 14vw, 220px) minmax(0, 1fr) 0px; }
   .app .shell .spectrum-detail-panel { grid-column: 3; padding: 0; visibility: visible; }
-  .app .shell .spectrum-gallery-panel { transition: margin-right .52s var(--ease); }
+  .app .shell .spectrum-workbench .spectrum-detail-panel {
+    overflow: hidden;
+    opacity: 1;
+    transform: none;
+    transition: opacity 200ms var(--spectrum-detail-ease), border-color var(--spectrum-detail-duration) var(--spectrum-detail-ease), visibility 0s;
+  }
+  .app .shell .spectrum-workbench .spectrum-detail-panel > * {
+    width: var(--spectrum-detail-width);
+    max-width: var(--spectrum-detail-width);
+    min-width: 0;
+    box-sizing: border-box;
+    opacity: 1;
+    transform: translateX(0);
+    transition: opacity 160ms ease-out 60ms, transform var(--spectrum-detail-duration) var(--spectrum-detail-ease);
+  }
+  .app .shell .spectrum-gallery-panel { transition: margin-right var(--spectrum-detail-duration) var(--spectrum-detail-ease); }
   .app .shell .spectrum-workbench.is-detail-collapsed .spectrum-gallery-panel { margin-right: calc(0px - var(--workspace-panel-gap)); }
   .app .shell .spectrum-workbench.is-detail-collapsed .spectrum-detail-panel {
     visibility: hidden;
     overflow: hidden;
-    transition: opacity .34s ease, transform .52s var(--ease), border-color .34s ease, padding .34s ease, visibility 0s .52s;
+    opacity: 0;
+    transform: none;
+    border-color: transparent;
+    pointer-events: none;
+    transition: opacity 180ms ease-out, border-color var(--spectrum-detail-duration) var(--spectrum-detail-ease), visibility 0s var(--spectrum-detail-duration);
+  }
+  .app .shell .spectrum-workbench.is-detail-collapsed .spectrum-detail-panel > * {
+    opacity: 0;
+    transform: translateX(12px);
+    transition: opacity 120ms ease-out, transform var(--spectrum-detail-duration) var(--spectrum-detail-ease);
+  }
+  html[data-reduced-motion="1"] .app .shell .spectrum-workbench,
+  html[data-reduced-motion="1"] .app .shell .spectrum-workbench :is(.spectrum-gallery-panel, .spectrum-detail-panel, .spectrum-detail-panel > *) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app .shell .spectrum-workbench,
+    .app .shell .spectrum-workbench :is(.spectrum-gallery-panel, .spectrum-detail-panel, .spectrum-detail-panel > *) {
+      transition: none;
+    }
   }
 }
 @media (max-width: 1200px) {
@@ -257,7 +297,7 @@
   .app #shell.sidebar-open .sidebar-top { height: 78px; min-height: 78px; padding-inline: 18px; }
   .app #shell.sidebar-open .brand-title { display: block; height: auto; line-height: 1.6; font-size: 14px; }
   .app #shell.sidebar-open .brand { grid-template-columns: 34px minmax(0, 1fr); }
-  .app #shell.sidebar-open .sidebar-footer { display: block; }
+  .app #shell.sidebar-open .sidebar-footer { display: flex; flex-direction: column; gap: 6px; }
   .app #shell.sidebar-open .workspace-nav-caption { padding-block: 12px 4px; }
   .app .shell .inspection-report-list-view { width: 300px; min-width: 240px; }
 }

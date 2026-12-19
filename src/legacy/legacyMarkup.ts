@@ -310,6 +310,15 @@ const SPECTRUM_ANALYSIS_MARKUP = `<section class="dashboard spectrum-page page-s
                   <div class="spectrum-search" role="search">
                     <i class="ti ti-search" aria-hidden="true"></i>
                     <input id="spectrumSearchInput" type="search" placeholder="搜索图谱名称、编号、分类或标签" aria-label="搜索图谱名称、编号、分类或标签" />
+                    <button
+                      class="spectrum-search-mode-btn"
+                      id="spectrumSearchModeBtn"
+                      type="button"
+                      data-spectrum-search-mode-toggle
+                      aria-pressed="false"
+                      aria-label="当前模糊查询，点击切换为精准查询"
+                      title="点击切换模糊查询 / 精准查询（精准模式按完整型号或批次匹配）"
+                    >模糊查询</button>
                     <span class="spectrum-search-divider" aria-hidden="true"></span>
                     <span class="spectrum-mode-switch" role="group" aria-label="图谱类型模式">
                       <button class="spectrum-mode-btn is-active" type="button" data-spectrum-mode="ALL">全部</button>

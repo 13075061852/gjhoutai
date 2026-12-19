@@ -21,8 +21,41 @@
 .app .shell .analysis-page .analysis-table th { font-weight: 500; color: var(--text-2); }
 .app .shell .analysis-page .analysis-table td { font-weight: 400; }
 .app .shell .analysis-page .analysis-table-scroll { overscroll-behavior: contain; scroll-padding-top: 44px; }
-.app .shell .analysis-page .analysis-panel-footer { border-top: 0; }
-.app .shell .analysis-page :is(.analysis-page-number, .analysis-page-btn) { border-radius: 6px; font-weight: 500; }
+html .app .shell .analysis-page .analysis-panel-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px var(--workspace-panel-pad);
+  margin: 0;
+  border-top: 0;
+  min-height: 0;
+  box-sizing: border-box;
+}
+html .app .shell .analysis-page :is(.analysis-pagination, .analysis-page-numbers) {
+  margin: 0;
+  padding: 0;
+  align-items: center;
+}
+html .app .shell .analysis-page :is(.analysis-page-number, .analysis-page-btn) {
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  font-weight: 500;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+@media (min-width: 721px) {
+  html .app .shell .analysis-page :is(.analysis-page-number, .analysis-page-btn) {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    font-size: 12px;
+  }
+}
 
 /* Spectrum: retain the fixed two-column mobile grid and gesture preview. */
 .app .shell .spectrum-page .spectrum-card-title { font-weight: 500; line-height: 1.45; }

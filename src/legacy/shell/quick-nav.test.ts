@@ -1,7 +1,18 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindQuickNav } from './quick-nav';
-import { workspaceSidebarMarkup, workspaceTopbarMarkup } from './workspace-markup';
+import { workspaceSidebarMarkup } from './workspace-markup';
+
+const quickNavFixture = `
+<button id="quickNavTrigger" type="button"><kbd>Ctrl K</kbd></button>
+<dialog class="quick-nav" id="quickNav">
+  <div class="quick-nav-search">
+    <input type="search" role="combobox" aria-expanded="true" aria-controls="quickNavResults" />
+    <button type="button" aria-label="关闭搜索"></button>
+  </div>
+  <div id="quickNavResults" role="listbox"></div>
+  <p class="quick-nav-empty" role="status" hidden>未找到匹配的页面</p>
+</dialog>`;
 
 const navigate = vi.fn();
 const allowed = new Set<string>();
@@ -18,7 +29,7 @@ const search = (query: string) => {
   input.dispatchEvent(new Event('input'));
 };
 beforeEach(() => {
-  document.body.innerHTML = workspaceSidebarMarkup + workspaceTopbarMarkup;
+  document.body.innerHTML = workspaceSidebarMarkup + quickNavFixture;
   events = new AbortController();
   dialog = document.querySelector('dialog')!;
   input = dialog.querySelector('input')!;
